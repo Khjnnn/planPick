@@ -1,0 +1,94 @@
+package dev.planpick.trip;
+
+import dev.planpick.domain.GeoPoint;
+import dev.planpick.geo.CandidateLocator;
+import dev.planpick.geo.SourceLocations;
+import dev.planpick.geo.GeoSearchService.Location;
+import dev.planpick.sns.Candidate;
+import jakarta.annotation.PreDestroy;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
+/** 한 번에 한 링크씩 검색한다. 느린 위치 조회는 사용자의 선택과 일정 변경을 막지 않는다. */
+@Component
+public final class CandidateLookups {
+    private final CandidateLocator locator;
+    private final SourceLocations evidence;
+    private final ThreadPoolExecutor workers = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(32), Thread.ofPlatform().daemon().name("candidate-search-", 1).factory());
+
+    public CandidateLookups(CandidateLocator locator, SourceLocations evidence) {
+        this.evidence = evidence;
+        this.locator = locator;
+        workers.allowCoreThreadTimeOut(true);
+    }
+
+    @PreDestroy
+    void close() {
+        workers.shutdownNow();
+    }
+
+    private record Task(Candidate candidate, Views.Lookup pending) {}
+
+    /** 호출자는 해당 여행의 잠금을 보유해야 한다. */
+    void enqueue(TripSession s) {
+        if (s.lodging == null) return;
+        List<Task> batch = new ArrayList<>();
+        for (Candidate c : s.candidates.values()) {
+            if (c.sources().isEmpty() || s.locations.containsKey(c.id())
+                    || c.placeId() != null && c.placeId().startsWith("pin-")) continue;
+            Views.Lookup pending = new Views.Lookup("SEARCHING", List.of());
+            s.locations.put(c.id(), pending);
+            batch.add(new Task(c, pending));
+        }
+        if (batch.isEmpty()) return;
+        String city = s.request.city();
+        String country = s.destination.countryCode();
+        GeoPoint lodging = s.lodging;
+        try {
+            workers.execute(() -> lookup(s, batch, city, country, lodging));
+        } catch (RejectedExecutionException e) {
+            batch.forEach(t -> finish(s, t, "UNAVAILABLE", List.of()));
+        }
+    }
+
+    private void lookup(TripSession s, List<Task> batch, String city, String country, GeoPoint origin) {
+        try {
+            locator.warm(batch.stream().map(t -> t.candidate().name()).toList(), city, country);
+        } catch (RuntimeException ignored) {
+            // 일괄 조회를 지원하지 않는 지역도 개별 이름이나 주소로 찾을 수 있다.
+        }
+        for (Task task : batch) {
+            Candidate c = task.candidate();
+            synchronized (s) {
+                if (s.locations.get(c.id()) != task.pending()) continue;
+            }
+            try {
+                List<Location> matches = evidence.locate(c, country, origin)
+                        .map(point -> List.of(locator.refine(point, c.name(), country)))
+                        .orElseGet(() -> locator.locate(c.name(), c.areaHint(), city, country, origin.lat(), origin.lon())
+                                .stream().filter(Objects::nonNull).limit(3).toList());
+                String status = matches.isEmpty() ? "NOT_FOUND"
+                        : matches.size() > 1 || matches.getFirst().approximate() ? "CHECK" : "FOUND";
+                finish(s, task, status, matches);
+            } catch (RuntimeException e) {
+                finish(s, task, "UNAVAILABLE", List.of());
+            }
+        }
+    }
+
+    private void finish(TripSession s, Task task, String status, List<Location> matches) {
+        synchronized (s) {
+            // 사용자가 이미 위치를 골랐거나 재검색을 시작했으면 뒤늦은 결과는 버린다.
+            String id = task.candidate().id();
+            if (s.locations.get(id) == task.pending()) s.locations.put(id, new Views.Lookup(status, matches));
+        }
+    }
+}

@@ -21,6 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {"planpick.weather.enabled=false", "planpick.fact-check.web-search=false"})
 @AutoConfigureMockMvc
 class TripFlowTest {
+    @org.springframework.test.context.bean.override.mockito.MockitoBean dev.planpick.geo.CandidateLocator locator;
 
     static {
         System.setProperty("planpick.offline", "true");
@@ -49,6 +50,12 @@ class TripFlowTest {
                 {"trip":{"city":"서울","startDate":"2027-01-04","days":2,"pace":"NORMAL"},"scenario":"BALANCED"}"""));
         String id = trip.path("id").asText();
 
+        call(json(post("/api/trips/" + id + "/bookings"), """
+                {"kind":"FLIGHT","arrivalTime":"2027-01-04T07:30"}"""));
+        call(json(post("/api/trips/" + id + "/bookings"), """
+                {"kind":"FLIGHT","departureTime":"2027-01-05T23:30"}"""));
+        call(json(put("/api/trips/" + id + "/lodging"), """
+                {"name":"명동 숙소","lat":37.561,"lon":126.985}"""));
         trip = call(json(post("/api/trips/" + id + "/sources"), """
                 {"pastedText":"브이로그 자막: 남산서울타워 야경 보고 광장시장에서 빈대떡 먹었어요"}"""));
         JsonNode cands = trip.path("candidates");

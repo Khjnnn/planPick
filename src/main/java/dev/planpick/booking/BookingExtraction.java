@@ -9,22 +9,26 @@ import com.fasterxml.jackson.annotation.JsonPropertyDescription;
 public class BookingExtraction {
 
     public enum Kind {
-        FLIGHT, HOTEL, OTHER
+        FLIGHT, TRAIN, BUS, CAR, SHIP, TRANSFER, HOTEL, OTHER;
+
+        public boolean isTransport() {
+            return TransportType.fromKind(this) != null;
+        }
     }
 
-    @JsonPropertyDescription("항공권이면 FLIGHT, 숙소 예약이면 HOTEL, 둘 다 아니면 OTHER")
+    @JsonPropertyDescription("항공 FLIGHT, 기차 TRAIN, 버스 BUS, 자동차 CAR, 선박 SHIP, 기타 이동 TRANSFER, 숙소 HOTEL, 판독 불가 OTHER")
     public Kind kind;
 
-    @JsonPropertyDescription("항공사 이름. 항공권이 아니면 빈 문자열")
+    @JsonPropertyDescription("교통편의 운송사 이름. 모르면 빈 문자열")
     public String airline = "";
 
-    @JsonPropertyDescription("편명. 예: KE1203")
+    @JsonPropertyDescription("항공편명, 열차 번호 또는 운행 편명. 예약 번호는 제외")
     public String flightNumber = "";
 
-    @JsonPropertyDescription("출발 공항 또는 도시")
+    @JsonPropertyDescription("출발 공항, 역, 터미널, 항구 또는 도시")
     public String departureAirport = "";
 
-    @JsonPropertyDescription("도착 공항 또는 도시")
+    @JsonPropertyDescription("도착 공항, 역, 터미널, 항구 또는 도시")
     public String arrivalAirport = "";
 
     @JsonPropertyDescription("출발 현지 시각 yyyy-MM-ddTHH:mm. 모르면 빈 문자열")

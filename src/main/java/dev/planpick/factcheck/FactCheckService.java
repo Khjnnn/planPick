@@ -44,8 +44,8 @@ public class FactCheckService {
             if (w != null && w.rainy() && !place.indoor()) {
                 findings.add(new Finding("WEATHER", Level.CAUTION, date + " 비 올 확률 "
                         + w.precipitationProbability() + "%, 실외 장소입니다.", "Open-Meteo 예보"));
-            } else if (w == null && !plannedDates.isEmpty()) {
-                findings.add(new Finding("WEATHER", Level.UNKNOWN, date + " 날씨 예보가 아직 없습니다(16일 이후).",
+            } else if (w == null) {
+                findings.add(new Finding("WEATHER", Level.UNKNOWN, date + " 날씨 예보를 확인하지 못했습니다.",
                         "Open-Meteo 예보"));
             }
         }

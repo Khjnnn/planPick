@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 180">
+<style>#busan{display:none} #busan:target{display:inline} #busan:target~#seoul{display:none}</style>
+<defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#c1e4ff"/><stop offset="1" stop-color="#eff9ff"/></linearGradient>
+  <pattern id="windows" width="9" height="8" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#ecf8ff" opacity=".45"/></pattern>
+  <g id="block"><rect width="28" height="90" rx="2"/><rect width="28" height="86" y="4" fill="url(#windows)"/></g>
+  <g id="tower"><path d="M-5 0 -3-55H3L5 0Z" fill="#fff"/><path d="M0-57V-95" stroke="#1d52b7" stroke-width="2"/><path d="M0-84V-95" stroke="#ed693c" stroke-width="2"/><path d="M-9-58H9L6-48H-6Z" fill="#3766b4"/><rect x="-10" y="-64" width="20" height="8" rx="2" fill="#f8fcff"/><rect x="-10" y="-62" width="20" height="4" fill="#2154a4"/><rect x="-5" y="-69" width="10" height="5" fill="#5589cf"/></g>
+  <g id="bridge" stroke="#f6fbff" fill="none"><path d="M-4 178V99H4V178 M-4 113H4" stroke-width="3"/><path d="M-75 147Q-26 145 0 100 Q26 145 75 147M-55 146v10m10-13v13m10-16v16m10-23v23m10-35v35m30-35v35m10-23v23m10-16v16m10-13v13m10-10v10" stroke-width="1.6"/></g>
+</defs>
+<rect width="400" height="180" fill="url(#sky)"/>
+<circle cx="329" cy="69" r="28" fill="#ffcc5e"/>
+<path fill="#fff" d="M185 65q0-9 11-8a13 13 0 0 1 24-2q11-3 13 10Zm162-26q1-7 7-6a10 10 0 0 1 19-2q10 0 10 8Z"/>
+<path d="M166 26Q257 15 303 49" fill="none" stroke="#3171d0" stroke-width="1.4" stroke-dasharray="5 5"/>
+<path d="M306 48l-5-14 4 1 10 15 10 6q6 5-1 5l-13-5-15 3-3-2 10-6-7-6 1-3Z" fill="#1e58c4" transform="rotate(-14 310 47)"/>
+<path fill="#9cc7ef" d="M0 116q42-31 77-18t57 8q54-27 119-4t79-5q31-19 68-8v91H0Z"/>
+<g id="busan">
+ <path d="M0 115q68-9 122-2t108-5t170-4v76H0Z" fill="#53a1db"/>
+ <path d="M0 160h400v20H0Z" fill="#297ace"/>
+ <g fill="#3d7cc8"><use href="#block" x="0" y="87"/><use href="#block" x="33" y="105"/><use href="#block" x="69" y="114"/><use href="#block" x="323" y="90"/><use href="#block" x="370" y="85"/></g>
+ <path d="M55 142V86L71 75v67Zm203 0V67l21-15v90Zm32 0V41l18 9v92Zm29 0V78l19 5v59Z" fill="#2666b4"/>
+ <use href="#bridge" x="117"/><use href="#bridge" x="267"/>
+ <path d="M0 151H400" stroke="#fff" stroke-width="6"/><path d="M0 155H400" stroke="#3467b4" stroke-width="3"/>
+ <path d="M17 171h77m32-5h82m62 9h93" stroke="#96e5ff" stroke-width="3"/>
+</g>
+<g id="seoul">
+ <path d="M0 140q112-12 168-42q35-14 72 5t53 2q62-24 107-4v79H0Z" fill="#71a9df"/>
+ <use href="#tower" x="259" y="113"/>
+ <path d="M98 151Q183 137 233 110t77 0q30 15 90 14v56H0Z" fill="#367bc7"/>
+ <path d="M0 160q12-11 28-24t70-11q46 16 96 13t112-8q42 0 94 13v37H0Z" fill="#285aae"/>
+ <g fill="#5b96db"><use href="#block" x="7" y="123"/><use href="#block" x="72" y="111"/><use href="#block" x="109" y="128"/><use href="#block" x="145" y="112"/><use href="#block" x="304" y="116"/><use href="#block" x="348" y="99"/><use href="#block" x="373" y="130"/></g>
+ <g fill="#1f54af"><use href="#block" x="30" y="97"/><use href="#block" x="96" y="144"/><use href="#block" x="166" y="129"/><use href="#block" x="198" y="146"/><use href="#block" x="327" y="133"/><use href="#block" x="360" y="150"/></g>
+ <path d="M262 180v-34h57v34M272 148v-21h36v21" fill="#fff4da"/>
+ <path d="M271 149v31m12-31v31m14-31v31m12-31v31m-29-51v14m20-14v14" stroke="#e96e48" stroke-width="5"/>
+ <path d="M251 137q18 8 29-3h21q14 11 30 3l-15 14h-51Zm10-20q18 6 23-5h13q5 11 23 5l-13 14h-33Z" fill="#113f84"/>
+ <path d="M0 177h400" stroke="#123f83" stroke-width="6"/>
+</g></svg>

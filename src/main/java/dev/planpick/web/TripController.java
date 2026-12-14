@@ -1,8 +1,14 @@
 package dev.planpick.web;
 
+import dev.planpick.agent.ManualPlanner.Entry;
 import dev.planpick.booking.BookingExtraction;
 import dev.planpick.config.ClaudeGateway;
 import dev.planpick.domain.TripRequest;
+import dev.planpick.domain.Place;
+import dev.planpick.trip.BookedTrip;
+import dev.planpick.trip.TripPlaces;
+import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import dev.planpick.route.MoveScenario;
 import dev.planpick.trip.TripService;
 import dev.planpick.trip.Views;
@@ -41,15 +47,48 @@ public class TripController {
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-        return Map.of("claude", gateway.available());
+        return Map.of("claude", gateway.available(), "places", trips.usesTourApi() ? "tourapi" : "sample");
     }
 
-    public record CreateTripRequest(@Valid TripRequest trip, MoveScenario scenario) {
+    public record CreateTripRequest(@NotNull @Valid TripRequest trip, MoveScenario scenario) {
     }
 
     @PostMapping("/trips")
     public Views.TripView create(@Valid @RequestBody CreateTripRequest body) {
         return trips.create(body.trip(), body.scenario());
+    }
+
+    @PostMapping("/trips/booked")
+    public Views.TripView booked(@Valid @RequestBody BookedTrip body) {
+        return trips.saveReservations(null, body);
+    }
+
+    @PutMapping("/trips/{id}/reservations")
+    public Views.TripView reservations(@PathVariable String id, @Valid @RequestBody BookedTrip body) {
+        return trips.saveReservations(id, body);
+    }
+
+    @PostMapping(value = "/bookings/preview", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public BookingExtraction preview(@RequestParam("file") MultipartFile file) throws IOException {
+        if (file.isEmpty() || file.getSize() > MAX_IMAGE_BYTES) {
+            throw new IllegalArgumentException("5MB 이하의 예약 이미지를 선택해 주세요.");
+        }
+        return trips.previewBooking(file.getBytes(), file.getContentType());
+    }
+
+    @GetMapping("/trips/{id}/places")
+    public List<Place> places(@PathVariable String id, @RequestParam(defaultValue = "") String keyword) {
+        return trips.searchPlaces(id, keyword);
+    }
+
+    @PostMapping("/trips/{id}/places")
+    public Views.TripView addPlace(@PathVariable String id, @Valid @RequestBody TripPlaces.Input body) {
+        return trips.addPlace(id, body);
+    }
+
+    @PostMapping("/trips/{id}/places/{placeId}")
+    public Views.TripView pick(@PathVariable String id, @PathVariable String placeId) {
+        return trips.pickPlace(id, placeId);
     }
 
     @GetMapping("/trips/{id}")
@@ -71,6 +110,18 @@ public class TripController {
             throw new IllegalArgumentException("링크나 글을 넣어 주세요.");
         }
         return trips.addSource(id, body.url(), body.pastedText());
+    }
+
+    @GetMapping("/trips/{id}/locations")
+    public Map<String, Views.Lookup> locations(@PathVariable String id) {
+        return trips.locations(id);
+    }
+
+    public record ManualRequest(@NotNull List<@NotNull @Valid Entry> entries, boolean apply) {}
+
+    @PutMapping("/trips/{id}/manual")
+    public Views.TripView manual(@PathVariable String id, @Valid @RequestBody ManualRequest request) {
+        return trips.manual(id, request.entries(), request.apply());
     }
 
     @PutMapping("/trips/{id}/candidates/{candidateId}/selection")
@@ -152,14 +203,14 @@ public class TripController {
         return trips.next(id, dayNo, parse(now), lat, lon);
     }
 
-    public record MarkRequest(String now, Double lat, Double lon) {
+    public record MarkRequest(String now, Double lat, Double lon, boolean skipped) {
     }
 
     @PostMapping("/trips/{id}/days/{dayNo}/stops/{placeId}/done")
     public Views.NextStopView done(@PathVariable String id, @PathVariable int dayNo, @PathVariable String placeId,
                                    @RequestBody(required = false) MarkRequest body) {
-        MarkRequest b = body == null ? new MarkRequest(null, null, null) : body;
-        return trips.markStop(id, dayNo, placeId, parse(b.now()), b.lat(), b.lon());
+        MarkRequest b = body == null ? new MarkRequest(null, null, null, false) : body;
+        return trips.markStop(id, dayNo, placeId, parse(b.now()), b.lat(), b.lon(), b.skipped());
     }
 
     @DeleteMapping("/trips/{id}/days/{dayNo}/progress")

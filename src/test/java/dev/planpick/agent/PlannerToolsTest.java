@@ -51,6 +51,17 @@ class PlannerToolsTest {
     }
 
     @Test
+    void foreignRoutesDoNotIncludeKoreanFareEstimates() throws Exception {
+        var abroad = new PlanningContext(ctx.trip(), ctx.places(), ctx.weather(), ctx.mustInclude(),
+                ctx.constraints(), ctx.scenario(), false);
+        var points = json("""
+                {"place_ids":["seoul-gyeongbokgung","seoul-bukchon"], "start_place_id":""}
+                """);
+        assertThat(tools.optimizeRoute(points, ctx).content()).contains("fare_won");
+        assertThat(tools.optimizeRoute(points, abroad).content()).contains("minutes").doesNotContain("fare_won");
+    }
+
+    @Test
     void unknownToolIsAnError() throws Exception {
         assertThat(tools.execute("rm_rf", json("{}"), ctx).error()).isTrue();
     }

@@ -1,0 +1,38 @@
+[
+  {
+    "country": "JP",
+    "name": "海鮮丼 日の出 博多デイトス店",
+    "area": "福岡県福岡市博多区博多駅中央街",
+    "address": "福岡県福岡市博多区博多駅中央街1-1 デイトスB1F",
+    "source": "日の出 매장 안내",
+    "url": "https://kaisendon-hinode.com/guidance.html",
+    "checked": "2026-12-14"
+  },
+  {
+    "country": "JP",
+    "name": "とまと家",
+    "area": "福岡県福岡市博多区綱場町",
+    "address": "福岡県福岡市博多区綱場町3-11",
+    "source": "TV 니시니혼 매장 정보",
+    "url": "https://www.tnc.co.jp/store/shop/archives/35667",
+    "checked": "2026-12-14"
+  },
+  {
+    "country": "JP",
+    "name": "和牛卸問屋 焼肉 兆や",
+    "area": "福岡県福岡市中央区春吉三丁目",
+    "address": "福岡県福岡市中央区春吉3-25-27",
+    "source": "兆や 매장 안내",
+    "url": "https://www.choya-fc.com/access/",
+    "checked": "2026-12-14"
+  },
+  {
+    "country": "JP",
+    "name": "ごはんや 飯すけ",
+    "area": "福岡県福岡市中央区大手門三丁目",
+    "address": "福岡県福岡市中央区大手門3-3-24 小金丸ビル1F 南側",
+    "source": "飯すけ 매장 안내",
+    "url": "https://gohanya-hansuke.stores.jp/",
+    "checked": "2026-12-14"
+  }
+]

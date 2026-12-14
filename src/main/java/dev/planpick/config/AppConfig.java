@@ -30,6 +30,7 @@ import dev.planpick.sns.SourceReader;
 import dev.planpick.sns.UrlGuard;
 import dev.planpick.sns.YtDlpYoutubeReader;
 import dev.planpick.trip.TripService;
+import dev.planpick.trip.CandidateLookups;
 
 import java.util.List;
 import java.util.Optional;
@@ -81,7 +82,7 @@ public class AppConfig {
     public TripService tripService(PlaceProvider places, WeatherProvider weather, SourceReader reader,
                                    ClaudeGateway gateway, PlanPickProperties props, UsageTally sideUsage,
                                    PlannerAgent agent, BaselinePlanner baseline, ItineraryValidator validator,
-                                   TravelEstimator estimator, WebFactChecker web) {
+                                   TravelEstimator estimator, WebFactChecker web, CandidateLookups lookups) {
         PlaceExtractor claude = new ClaudePlaceExtractor(gateway, props, sideUsage);
         PlaceExtractor dictionary = new DictionaryPlaceExtractor(places);
         BookingReader bookingReader = new BookingReader(gateway, props, sideUsage);
@@ -89,6 +90,6 @@ public class AppConfig {
                 () -> gateway.available() ? claude : dictionary,
                 new CandidateResolver(places),
                 () -> gateway.available() ? Optional.of(bookingReader) : Optional.empty(),
-                agent, baseline, validator, estimator, new FactCheckService(places, web));
+                agent, baseline, validator, estimator, new FactCheckService(places, web), lookups);
     }
 }

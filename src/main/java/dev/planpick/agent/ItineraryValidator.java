@@ -9,6 +9,7 @@ import dev.planpick.route.LegEstimate;
 import dev.planpick.route.TravelEstimator;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
@@ -25,8 +26,6 @@ import java.util.Set;
 @Component
 public class ItineraryValidator {
 
-    /** 이동 시간 추정 오차를 감안한 허용치(분). */
-    static final int TRAVEL_TOLERANCE_MIN = 5;
     static final LocalTime LUNCH_FROM = LocalTime.of(11, 0);
     static final LocalTime LUNCH_TO = LocalTime.of(14, 0);
     static final LocalTime DINNER_FROM = LocalTime.of(17, 30);
@@ -39,16 +38,26 @@ public class ItineraryValidator {
     }
 
     public ValidationReport validate(ItineraryDraft draft, PlanningContext ctx) {
+        return validate(draft, ctx, false);
+    }
+
+    /** 직접 편집한 일정에서만 사용자가 장소 등록 때 정한 체류 시간을 바꿀 수 있다. */
+    public ValidationReport validate(ItineraryDraft draft, PlanningContext ctx, boolean manual) {
         List<Issue> errors = new ArrayList<>();
         List<Issue> warnings = new ArrayList<>();
         Set<String> seen = new HashSet<>();
         Set<LocalDate> datesSeen = new HashSet<>();
-        long usableDays = ctx.dates().stream().filter(ctx::usable).count();
-        if (draft.days().size() != usableDays) {
+        List<LocalDate> usableDays = ctx.dates().stream().filter(ctx::usable).toList();
+        if (draft.days().size() != usableDays.size()) {
             errors.add(new Issue(null, null, "DAY_COUNT",
-                    "일정을 짤 수 있는 날은 " + usableDays + "일인데 " + draft.days().size() + "일치가 왔습니다."));
+                    "일정을 짤 수 있는 날은 " + usableDays.size() + "일인데 " + draft.days().size() + "일치가 왔습니다."));
+        }
+        if (draft.days().stream().allMatch(day -> day.stops().isEmpty())) {
+            errors.add(new Issue(null, null, "EMPTY_ITINERARY",
+                    "방문 가능한 장소가 없어요. 교통편 시간과 숙소 위치, 여행 시간을 확인해 주세요."));
         }
 
+        LocalDate previousDate = null;
         for (ItineraryDraft.DayPlan day : draft.days()) {
             LocalDate date;
             try {
@@ -57,7 +66,7 @@ public class ItineraryValidator {
                 errors.add(new Issue(day.date(), null, "BAD_DATE", "날짜는 yyyy-MM-dd 형식이어야 합니다."));
                 continue;
             }
-            if (!ctx.dates().contains(date) || !ctx.usable(date)) {
+            if (!usableDays.contains(date)) {
                 errors.add(new Issue(day.date(), null, "DATE_OUT_OF_RANGE", "여행 기간에 일정을 짤 수 없는 날짜입니다."));
                 continue;
             }
@@ -65,24 +74,36 @@ public class ItineraryValidator {
                 errors.add(new Issue(day.date(), null, "DUPLICATE_DATE", "같은 날짜가 두 번 나왔습니다."));
                 continue;
             }
-            checkDay(day, date, ctx, seen, errors, warnings);
+            if (previousDate != null && date.isBefore(previousDate)) {
+                errors.add(new Issue(day.date(), null, "DATE_ORDER", "여행 날짜를 시간 순서대로 정렬해 주세요."));
+            }
+            previousDate = date;
+            checkDay(day, date, ctx, manual, seen, errors, warnings);
         }
 
         for (String id : ctx.mustInclude()) {
             if (!seen.contains(id)) {
+                ctx.place(id).filter(p -> !usableDays.isEmpty()
+                                && usableDays.stream().allMatch(d -> p.closedDays().contains(d.getDayOfWeek())))
+                        .ifPresent(p -> errors.add(new Issue(null, id, "CLOSED_DAY",
+                                p.name() + "은 여행 가능한 날에 모두 휴무예요. 선택을 해제하거나 날짜를 바꿔 주세요.")));
                 errors.add(new Issue(null, id, "MISSING_SELECTED",
-                        "사용자가 고른 후보 " + name(ctx, id) + " 이(가) 일정에 없습니다."));
+                        "선택한 장소를 일정에 넣지 못했어요. " + name(ctx, id) + "의 방문 가능 시간을 확인해 주세요."));
             }
         }
         return new ValidationReport(errors, warnings);
     }
 
-    private void checkDay(ItineraryDraft.DayPlan day, LocalDate date, PlanningContext ctx, Set<String> seen,
+    private void checkDay(ItineraryDraft.DayPlan day, LocalDate date, PlanningContext ctx, boolean manual, Set<String> seen,
                           List<Issue> errors, List<Issue> warnings) {
         String d = day.date();
         LocalTime windowStart = ctx.windowStart(date);
         LocalTime windowEnd = ctx.windowEnd(date);
         WeatherDay weather = ctx.weather().get(date);
+        if (day.stops().isEmpty()) {
+            warnings.add(new Issue(d, null, "FREE_DAY", "방문지 없이 이동하거나 쉬는 날이에요."));
+            return;
+        }
         boolean lunch = false;
         boolean dinner = false;
         String prevId = ctx.constraints().hasLodging() ? TravelConstraints.LODGING_ID : null;
@@ -94,29 +115,40 @@ public class ItineraryValidator {
         }
 
         for (ItineraryDraft.Stop stop : day.stops()) {
-            Optional<Place> found = ctx.place(stop.placeId());
+            Optional<Place> found = stop.placeId() == null ? Optional.empty() : ctx.place(stop.placeId());
             if (found.isEmpty()) {
                 errors.add(new Issue(d, stop.placeId(), "UNKNOWN_PLACE",
                         "없는 장소 id 입니다. search_places 결과의 id 만 쓰세요."));
                 continue;
             }
             Place place = found.get();
+            if (!ctx.trip().city().trim().equals(place.city())) {
+                errors.add(new Issue(d, place.id(), "WRONG_CITY", place.name() + "은 여행 도시 밖에 있어요."));
+            }
             LocalTime start;
             try {
                 start = LocalTime.parse(stop.startTime());
+                if (stop.startTime().length() != 5) {
+                    errors.add(new Issue(d, place.id(), "BAD_TIME", "시작 시각은 HH:mm 형식이어야 합니다."));
+                    continue;
+                }
             } catch (DateTimeParseException | NullPointerException e) {
                 errors.add(new Issue(d, place.id(), "BAD_TIME", "시작 시각은 HH:mm 형식이어야 합니다."));
                 continue;
+            }
+            if (!manual && "manual".equals(place.source()) && stop.durationMinutes() != place.stayMinutes()) {
+                errors.add(new Issue(d, place.id(), "STAY_MISMATCH",
+                        place.name() + "에 머무는 시간을 입력한 " + place.stayMinutes() + "분으로 맞춰 주세요."));
             }
             if (stop.durationMinutes() < 15) {
                 errors.add(new Issue(d, place.id(), "BAD_DURATION", "머무는 시간은 15분 이상이어야 합니다."));
                 continue;
             }
-            LocalTime end = start.plusMinutes(stop.durationMinutes());
-            if (end.isBefore(start)) {
+            if (stop.durationMinutes() >= 24 * 60 - start.toSecondOfDay() / 60) {
                 errors.add(new Issue(d, place.id(), "PAST_MIDNIGHT", "자정을 넘기는 일정은 지원하지 않습니다."));
                 continue;
             }
+            LocalTime end = start.plusMinutes(stop.durationMinutes());
             if (!seen.add(place.id())) {
                 errors.add(new Issue(d, place.id(), "DUPLICATE_PLACE", place.name() + " 이(가) 두 번 들어갔습니다."));
             }
@@ -128,8 +160,7 @@ public class ItineraryValidator {
                 errors.add(new Issue(d, place.id(), "CLOSED_DAY", place.name() + " 은(는) "
                         + korean(date.getDayOfWeek()) + "요일 휴무입니다."));
             }
-            if (place.hasOpeningHours() && place.opens().isBefore(place.closes())
-                    && (start.isBefore(place.opens()) || end.isAfter(place.closes()))) {
+            if (!openDuring(place, start, end)) {
                 errors.add(new Issue(d, place.id(), "OUTSIDE_OPENING_HOURS", place.name() + " 운영 시간은 "
                         + place.opens() + "~" + place.closes() + " 입니다."));
             }
@@ -138,10 +169,10 @@ public class ItineraryValidator {
                 if (from.isPresent()) {
                     LegEstimate leg = estimator.estimate(prevId, from.get(), place.id(), place.point(), scenario(ctx, weather));
                     int needed = leg.recommended().minutes();
-                    long gap = java.time.Duration.between(prevEnd, start).toMinutes();
-                    if (gap < 0) {
+                    long gap = Duration.between(prevEnd, start).toMinutes();
+                    if (start.isBefore(prevEnd)) {
                         errors.add(new Issue(d, place.id(), "OVERLAP", place.name() + " 이(가) 앞 일정과 겹칩니다."));
-                    } else if (gap + TRAVEL_TOLERANCE_MIN < needed) {
+                    } else if (gap < needed) {
                         errors.add(new Issue(d, place.id(), "NOT_ENOUGH_TRAVEL_TIME", "앞 장소에서 " + place.name()
                                 + " 까지 " + leg.recommended().mode().label() + " 약 " + needed + "분이 걸리는데 "
                                 + gap + "분만 비어 있습니다."));
@@ -162,6 +193,15 @@ public class ItineraryValidator {
             prevEnd = end;
         }
 
+        if (ctx.constraints().hasLodging() && !TravelConstraints.LODGING_ID.equals(prevId)) {
+            int minutes = estimator.estimate(prevId, ctx.point(prevId).orElseThrow(),
+                    TravelConstraints.LODGING_ID, ctx.constraints().lodging(), scenario(ctx, weather)).recommended().minutes();
+            if (Duration.between(prevEnd, windowEnd).toMinutes() < minutes) {
+                errors.add(new Issue(d, prevId, "NOT_ENOUGH_RETURN_TIME", "마지막 장소에서 숙소까지 약 "
+                        + minutes + "분이 걸려 " + windowEnd + "까지 돌아오기 어려워요."));
+            }
+        }
+
         if (!lunch && covers(windowStart, windowEnd, LUNCH_FROM, LUNCH_TO)) {
             warnings.add(new Issue(d, null, "NO_LUNCH", "점심(11~14시) 식당이 없습니다."));
         }
@@ -173,6 +213,17 @@ public class ItineraryValidator {
     /** 비 오는 날에는 걷는 구간을 줄이는 시나리오로 이동 시간을 잰다. */
     static dev.planpick.route.MoveScenario scenario(PlanningContext ctx, WeatherDay weather) {
         return weather != null && weather.rainy() ? dev.planpick.route.MoveScenario.RAINY : ctx.scenario();
+    }
+
+    /** 심야 영업이면 자정 이후나 저녁 영업 구간 하나에 체류 전체가 들어가야 한다. */
+    static boolean openDuring(Place p, LocalTime start, LocalTime end) {
+        if (!p.hasOpeningHours() || p.opens().equals(p.closes())) {
+            return true;
+        }
+        if (p.opens().isAfter(p.closes())) {
+            return !start.isBefore(p.opens()) || !end.isAfter(p.closes());
+        }
+        return !start.isBefore(p.opens()) && !end.isAfter(p.closes());
     }
 
     private static boolean overlaps(LocalTime s, LocalTime e, LocalTime from, LocalTime to) {

@@ -26,7 +26,13 @@ public record PlanningContext(
         Map<LocalDate, WeatherDay> weather,
         Set<String> mustInclude,
         TravelConstraints constraints,
-        MoveScenario scenario) {
+        MoveScenario scenario,
+        boolean domestic) {
+
+    public PlanningContext(TripRequest trip, PlaceProvider places, Map<LocalDate, WeatherDay> weather,
+                           Set<String> mustInclude, TravelConstraints constraints, MoveScenario scenario) {
+        this(trip, places, weather, mustInclude, constraints, scenario, true);
+    }
 
     public PlanningContext {
         weather = weather == null ? Map.of() : Map.copyOf(weather);

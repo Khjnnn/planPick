@@ -3,8 +3,11 @@ package dev.planpick.agent;
 import dev.planpick.booking.Booking;
 import dev.planpick.booking.BookingExtraction;
 import dev.planpick.booking.BookingMapper;
+import dev.planpick.booking.TransportType;
 import dev.planpick.domain.GeoPoint;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -56,5 +59,37 @@ class TravelConstraintsTest {
         Booking b = BookingMapper.toBooking(e, "t");
         assertThat(b.start()).hasToString("2027-01-04T15:00");
         assertThat(b.end()).hasToString("2027-01-06T11:00");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"FLIGHT,90,150", "TRAIN,30,40", "BUS,20,30", "CAR,0,0", "SHIP,60,90", "OTHER,0,0"})
+    void eachTransportUsesItsOwnArrivalAndDepartureBuffers(TransportType mode, int arrival, int departure) {
+        LocalDate day = LocalDate.of(2027, 1, 4);
+        TravelConstraints c = new TravelConstraints(day.atTime(10, 0), day.atTime(18, 0), null, null, mode, mode);
+        assertThat(c.earliestStart(day, LocalTime.MIN)).isEqualTo(LocalTime.of(10, 0).plusMinutes(arrival));
+        assertThat(c.latestEnd(day, LocalTime.MAX)).isEqualTo(LocalTime.of(18, 0).minusMinutes(departure));
+    }
+
+    @Test
+    void midnightBuffersFollowTheTravelModeForEachLeg() {
+        LocalDate first = LocalDate.of(2027, 1, 4);
+        LocalDate last = first.plusDays(2);
+        TravelConstraints c = new TravelConstraints(first.atTime(23, 50), last.atTime(1, 0), null, null,
+                TransportType.TRAIN, TransportType.SHIP);
+        assertThat(c.earliestStart(first, LocalTime.MIN)).isNull();
+        assertThat(c.earliestStart(first.plusDays(1), LocalTime.MIN)).isEqualTo(LocalTime.of(0, 20));
+        assertThat(c.latestEnd(last, LocalTime.MAX)).isNull();
+        assertThat(c.latestEnd(last.minusDays(1), LocalTime.MAX)).isEqualTo(LocalTime.of(23, 30));
+    }
+
+    @Test
+    void airportBuffersAlsoApplyToAdjacentCalendarDays() {
+        LocalDate first = LocalDate.of(2027, 1, 4);
+        LocalDate last = first.plusDays(2);
+        TravelConstraints c = new TravelConstraints(first.atTime(23, 50), last.atTime(1, 0), null, null);
+        assertThat(c.earliestStart(first, LocalTime.MIN)).isNull();
+        assertThat(c.earliestStart(first.plusDays(1), LocalTime.MIN)).isEqualTo(LocalTime.of(1, 20));
+        assertThat(c.latestEnd(last, LocalTime.MAX)).isNull();
+        assertThat(c.latestEnd(last.minusDays(1), LocalTime.MAX)).isEqualTo(LocalTime.of(22, 30));
     }
 }

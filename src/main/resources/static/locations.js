@@ -1,0 +1,491 @@
+
+'use strict';
+
+// 바로 고를 수 있는 도시 중심점. 숙소를 고를 때는 별도 좌표를 받는다.
+const presets = [
+  ['서울',37.5665,126.978],['부산',35.1796,129.0756],['제주',33.4996,126.5312],
+  ['강릉',37.7519,128.8761],['경주',35.8562,129.2247],['전주',35.8242,127.148],
+  ['김해',35.2285,128.8894],['여수',34.7604,127.6622],
+  ['도쿄',35.6812,139.7671,'JP','Asia/Tokyo'],['오사카',34.6937,135.5023,'JP','Asia/Tokyo'],
+  ['후쿠오카',33.59,130.402,'JP','Asia/Tokyo'],['타이베이',25.0478,121.517,'TW','Asia/Taipei'],
+  ['방콕',13.7563,100.5018,'TH','Asia/Bangkok'],['다낭',16.0544,108.2022,'VN','Asia/Ho_Chi_Minh'],
+  ['파리',48.8566,2.3522,'FR','Europe/Paris'],['뉴욕',40.7128,-74.006,'US','America/New_York']
+].map(([name,lat,lon,countryCode='KR',timezone='Asia/Seoul'])=>({name,lat,lon,countryCode,timezone}));
+const modes = {
+  FLIGHT:['항공',90,150,'공항'], TRAIN:['기차',30,40,'기차역'], BUS:['버스',20,30,'터미널'],
+  CAR:['자동차',0,0,'주차장'], SHIP:['선박',60,90,'항구'], OTHER:['기타',0,0,'장소']
+};
+const countryName = new Intl.DisplayNames(['ko'],{type:'region'});
+const region = ()=> $('reservations').elements.region.value;
+const city = ()=> destination.name;
+const areas = ()=> Object.hasOwn(AREAS,city()) && destination.countryCode==='KR' ? AREAS[city()] : {};
+let destination=presets[0], hotelAddress='', resolving=null;
+function localNow(zone) {
+  const parts = new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts();
+  const t=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+  return `${t.year}-${t.month}-${t.day}T${t.hour}:${t.minute}`;
+}
+let mapConfigRequest;
+function getMapConfig(){
+  if(!mapConfigRequest) mapConfigRequest=api('/maps/config').catch(error=>{
+    mapConfigRequest=null;
+    throw error;
+  });
+  return mapConfigRequest;
+}
+async function showMapSettings(){
+  const box=$('providerStatus');
+  try{
+    const c=await getMapConfig();
+    const domestic=[c.kakaoJsKey?'카카오맵':'OpenStreetMap',c.kakaoSearch?'카카오 로컬':'공개 검색'];
+    const world=[c.googleJsKey?'Google 지도':'OpenStreetMap',c.googleSearch?'Google Places':'공개 검색'];
+    box.textContent='국내 · '+domestic.join(' / ')+'\n해외 · '+world.join(' / ');
+    if(c.googleJsKey&&!c.googleSearch) box.textContent+='\n해외 장소 검색에는 별도의 서버 키도 필요해요.';
+  }catch{
+    box.textContent='지도 설정을 읽지 못했어요. 잠시 후 새로고침해 주세요.';
+  }
+}
+function mapsURL(where,country=trip?.destination.countryCode||destination.countryCode) {
+  if(country==='KR'){
+    if(/^-?[\d.]+,-?[\d.]+$/.test(where)) return 'https://map.kakao.com/link/map/방문지,'+where;
+    return 'https://map.kakao.com/link/search/'+encodeURIComponent(where);
+  }
+  return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(where);
+}
+function isStreetAddress(q){
+  return /(?:〒\s*\d|\d+\s*(?:丁目|ch[oō]me)|\d+-\d+-\d+|\d+\s+.+\s+(?:st|street|road|rd|ave|avenue|blvd|boulevard|ln|lane|drive|dr)\b)/i.test(q);
+}
+function readPoint(raw) {
+  try { raw=decodeURIComponent(raw.trim()); } catch { return null; }
+  // Google 지도에서 !3d/!4d는 선택한 장소, @는 화면 중심이다.
+  const found=raw.match(/!3d(-?[\d.]+)!4d(-?[\d.]+)/)
+      ||raw.match(/(?:^|[?&](?:q|query|ll)=|\/place\/)(-?[\d.]+),[\s+]*(-?[\d.]+)(?:$|[&/?#])/)
+      ||raw.match(/@(-?[\d.]+),(-?[\d.]+)/);
+  if(!found) return null;
+  const lat=Number(found[1]), lon=Number(found[2]);
+  return Math.abs(lat)<=90 && Math.abs(lon)<=180?{lat,lon,approximate:found[0].startsWith('@')}:null;
+}
+function distanceTo(a,b) {
+  const rad=Math.PI/180;
+  const h=Math.sin((a.lat-b.lat)*rad/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((a.lon-b.lon)*rad/2)**2;
+  return 12742.0176*Math.asin(Math.sqrt(Math.min(h,1)));
+}
+function checkDistance(a,b,origin) {
+  const km=distanceTo(a,b);
+  if(km<=100) return false;
+  return confirm(`${origin}에서 약 ${Math.round(km)}km 떨어진 곳이에요. 이 위치를 그대로 사용할까요?`) ? true : null;
+}
+async function findLocations(q,kind,country,center) {
+  if(country!=='KR'&&kind==='place'&&isStreetAddress(q)) kind='address';
+  const params=new URLSearchParams({q,kind,country});
+  if(center) {
+    params.set('lat',center.lat.toFixed(3));
+    params.set('lon',center.lon.toFixed(3));
+  }
+  return api('/geo/search?'+params);
+}
+function showMatches(id,items,choose,empty,center) {
+  const box=$(id);
+  box.replaceChildren();
+  if(!items.length) { box.textContent=empty; return; }
+  items.forEach(p=>{
+    const row=document.createElement('div'), b=document.createElement('button');
+    b.type='button';
+    const distance=center && p.source!=='Wikipedia'?' · '+distanceTo(center,p).toFixed(1)+' km':'';
+    b.innerHTML=`<strong>${esc(p.name)}</strong><small>${esc(p.address)}${distance} · ${esc(p.source)}</small>`;
+    b.onclick=()=>choose(p);
+    row.append(b);
+    if(p.url) row.insertAdjacentHTML('beforeend',link(p.url,'출처 ↗'));
+    box.append(row);
+  });
+}
+function clearHotel() {
+  hotelAddress='';
+  for(const id of ['lat','lon','hotelCoords']) $(id).value='';
+  $('hotelResults').replaceChildren();
+  $('chosenAddress').textContent='';
+  setAreas();
+}
+function selectCity(place) {
+  const changed=city()!==place.name || destination.countryCode!==place.countryCode
+    || destination.lat!==place.lat || destination.lon!==place.lon;
+  destination={...place};
+  const domestic=place.countryCode==='KR';
+  $('reservations').elements.region.value=domestic?'KR':'WORLD';
+  $('citySearch').value=place.name;
+  $('cityResults').replaceChildren();
+  $('shortcuts').replaceChildren();
+  for(const p of presets.filter(x=>(x.countryCode==='KR')===domestic)) {
+    const b=document.createElement('button');
+    b.type='button';
+    b.textContent=p.name;
+    b.setAttribute('aria-pressed',String(city()===p.name && destination.countryCode===p.countryCode));
+    b.onclick=()=>selectCity(p);
+    $('shortcuts').append(b);
+  }
+  if(domestic) destination.timezone='Asia/Seoul';
+  if(destination.timezone && ![...$('timezone').options].some(o=>o.value===destination.timezone))
+    $('timezone').add(new Option(destination.timezone,destination.timezone));
+  $('timezone').value=destination.timezone||'';
+  $('zoneField').hidden=!!destination.timezone;
+  $('timezone').required=!destination.timezone;
+  $('localZone').textContent=`${countryName.of(place.countryCode)} · ${place.name} · ${destination.timezone||'시간대를 선택해 주세요.'}`;
+  $('postcode').hidden=!domestic;
+  $('googleHotel').hidden=domestic;
+  if(changed) {
+    $('arrivalStation').value=$('departureStation').value='';
+    $('hotel').value='';
+    clearHotel();
+  } else setAreas(val('area'));
+  refreshLinks();
+  preview();
+}
+function refreshLinks() {
+  $('googleHotel').href=mapsURL([city(),val('hotel')].join(' '),destination.countryCode);
+  $('googlePlace').textContent=(trip?.destination.countryCode||destination.countryCode)==='KR'?'카카오맵에서 찾기 ↗':'Google 지도에서 찾기 ↗';
+  $('googlePlace').href=mapsURL([trip?.request.city||city(),val('query')].join(' '));
+}
+function searchCity() {
+  const q=val('citySearch');
+  if(!q) return $('citySearch').focus();
+  const fixed=presets.find(x=>x.name===q && (region()==='KR')===(x.countryCode==='KR'));
+  if(fixed) return selectCity(fixed);
+  run('도시와 현지 시간대를 찾고 있어요',async()=>{
+    const box=$('cityResults');
+    try{
+      const items=await findLocations(q,'city',region());
+      showMatches('cityResults',items,selectCity,'도시가 없어요. 영문 이름 또는 가까운 도시로 검색해 주세요.');
+    }catch(e){box.textContent=e.message;}
+    box.scrollIntoView({block:'nearest'});
+  });
+}
+function showAddress(text='') {
+  const point=val('lat')&&val('lon');
+  $('chosenAddress').textContent=text || (point && val('area')==='pin' ?
+    `${hotelAddress || '지도에서 지정한 위치'} · ${(+val('lat')).toFixed(5)}, ${(+val('lon')).toFixed(5)}`:'');
+}
+function setHotelPoint(p,address='') {
+  $('lat').value=p.lat;
+  $('lon').value=p.lon;
+  hotelAddress=address.slice(0,300);
+  $('area').value='pin';
+  $('hotelResults').replaceChildren();
+  $('hotelCoords').setCustomValidity('');
+  setPicker();
+  showAddress(p.approximate?`${address} · 대략적인 위치예요. 건물을 확인하고 핀을 조정하세요.`:'');
+}
+function searchHotel(address='') {
+  const q=address||val('hotel');
+  if(val('citySearch')!==city()) return searchCity();
+  if(!q) return $('hotel').focus();
+  const point=readPoint(q);
+  if(point) {
+    $('hotel').value='';
+    setHotelPoint(point);
+    return $('hotel').focus();
+  }
+  if(/^https?:/i.test(q)) return showAddress('링크에 좌표가 없어요. Google 지도에서 위도와 경도를 복사해 주세요.');
+  run('숙소 위치를 찾고 있어요',async()=>{
+    try {
+      const list=await findLocations(q,address?'address':'place',destination.countryCode,destination);
+      const apply=p=>{
+        if(!address&&!p.approximate) $('hotel').value=p.name.slice(0,100);
+        setHotelPoint(p,address|| (p.approximate?q:p.address));
+        refreshLinks();
+      };
+      if(address && list.length===1) return apply(list[0]);
+      if(!list.length) {$('area').value='pin';setPicker();}
+      showMatches('hotelResults',list,apply,'검색 결과가 없어요. 주소를 다시 검색하거나 지도에서 위치를 지정하세요.',destination);
+    } catch(e) {
+      $('hotelResults').textContent=e.message;
+      $('area').value='pin';
+      setPicker();
+    }
+  });
+}
+function loadPostcode() {
+  if(window.kakao?.Postcode) return Promise.resolve();
+  return new Promise((resolve,reject)=>{
+    const s=document.createElement('script');
+    s.src='https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js';
+    const timer=setTimeout(reject,9000);
+    s.onload=()=>{clearTimeout(timer);resolve();};
+    s.onerror=()=>{clearTimeout(timer);reject();};
+    document.head.append(s);
+  });
+}
+async function openPostcode() {
+  const dialog=$('addressDialog'), frame=$('addressFrame');
+  dialog.showModal();
+  frame.textContent='카카오 주소 검색을 불러오고 있어요.';
+  try {
+    await loadPostcode();
+    if(!dialog.open) return;
+    frame.replaceChildren();
+    new kakao.Postcode({width:'100%',height:'100%',oncomplete(data){
+      const address=data.roadAddress||data.address;
+      dialog.close();
+      if(!val('hotel')) $('hotel').value=(data.buildingName||address).slice(0,100);
+      clearHotel();
+      hotelAddress=address;
+      showAddress(address+' · 지도에서 숙소 위치를 확인하세요.');
+      searchHotel(address);
+    }}).embed(frame);
+  } catch {
+    frame.textContent='주소 검색을 열지 못했어요. 닫은 뒤 숙소 검색에 도로명 주소를 입력해 주세요.';
+  }
+}
+function applyCoordinates(custom) {
+  const id=custom?'placeCoords':'hotelCoords', p=readPoint(val(id));
+  if(!p) {
+    $(id).setCustomValidity('좌표가 포함된 URL 또는 위도, 경도 순서로 입력해 주세요. 예시 35.68, 139.76');
+    return $(id).reportValidity();
+  }
+  if(custom) setPlacePoint(p);
+  else setHotelPoint(p,hotelAddress);
+  $(id).value='';
+}
+function initLocations() {
+  for(const id of ['arrivalMode','departureMode']) {
+    for(const [k,[label]] of Object.entries(modes)) $(id).add(new Option(label,k));
+  }
+  $('timezone').add(new Option('시간대 선택',''));
+  for(const zone of Intl.supportedValuesOf('timeZone')) $('timezone').add(new Option(zone,zone));
+  $('timezone').onchange=()=>{destination.timezone=val('timezone');preview();};
+  selectCity(presets[0]);
+  $('findCity').onclick=searchCity;
+  $('findHotel').onclick=()=>searchHotel();
+  $('postcode').onclick=openPostcode;
+  $('refineButton').onclick=findCandidatePoint;
+  $('useHotelCoords').onclick=()=>applyCoordinates(false);
+  $('usePlaceCoords').onclick=()=>applyCoordinates(true);
+  for(const [id,button] of Object.entries({citySearch:'findCity',hotel:'findHotel',hotelCoords:'useHotelCoords',placeCoords:'usePlaceCoords',refineQuery:'refineButton'})){
+    $(id).onkeydown=e=>{
+      if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(button).click();}
+    };
+    $(id).oninput=()=>$(id).setCustomValidity('');
+  }
+  $('citySearch').oninput=()=>{
+    $('cityResults').replaceChildren();
+    $('localZone').textContent=val('citySearch')!==city()?'도시를 검색한 뒤 결과를 선택하세요.':`${city()} · ${destination.timezone}`;
+  };
+  $('hotel').oninput=()=>{
+    refreshLinks();
+    $('hotelResults').replaceChildren();
+    if(hotelAddress&&val('area')==='pin') showAddress('숙소명이 바뀌었어요. 기존 위치를 유지하려면 그대로 저장하고, 다른 숙소라면 다시 검색하세요.');
+  };
+  $('query').oninput=refreshLinks;
+}
+
+let placeAddress='', mapSearch=null, unconfirmedOptions=[];
+function syncPinAction(){
+  const action=resolving?.placeId?'이 위치로 확인':manualMode?`${editDay}일차에 넣기`:'꼭 갈 곳에 추가';
+  $('manualForm').querySelector('button.primary').textContent=action;
+  $('quickConfirm').textContent=action;
+  $('custom').querySelector('summary').textContent=resolving?.placeId?'위치 확인 및 수정':resolving?'후보 위치 선택':'지도에서 장소 추가';
+  $('cancelResolve').textContent=resolving?.placeId?'수정 취소':'후보 연결 취소';
+}
+function setPlacePoint(p) {
+  unconfirmedOptions=[];
+  placeAddress=p.source==='Wikipedia'?'':p.approximate||p.source?.startsWith('Geolonia')?locationAddress(resolving,p):p.address||'';
+  $('placeLat').value=p.lat;
+  $('placeLon').value=p.lon;
+  $('placeCoords').setCustomValidity('');
+  $('placeAccuracy').textContent=!p.approximate?'':p.source?.includes('소상공인')?
+    '상호가 비슷한 곳이에요. 지점명과 주소를 확인한 뒤 추가하세요.':'도로 또는 지도 중심의 좌표예요. 건물 위치를 확인하고 핀을 조정하세요.';
+  drawPin(true);
+}
+function resetManual() {
+  resolving=null;
+  unconfirmedOptions=[];
+  placeAddress='';
+  $('manualForm').reset();
+  $('stay').disabled=false;
+  $('quickConfirm').hidden=true;
+  $('placeCoords').setCustomValidity('');
+  $('resolveMatches').replaceChildren();
+  $('refine').hidden=$('resolveLabel').hidden=true;
+  $('placeAccuracy').textContent='';
+  $('custom').open=false;
+  syncPinAction();
+}
+function startManual(name,point=null,candidate=null) {
+  resetManual();
+  resolving=candidate;
+  $('placeName').value=name.slice(0,100);
+  $('custom').open=true;
+  if(candidate){
+    $('refine').hidden=$('resolveLabel').hidden=false;
+    $('resolveLabel').querySelector('p').textContent=`${candidate.name} · ${candidate.areaHint||candidate.quote||'후보 위치 지정'}`;
+    $('category').value=Object.hasOwn(category,candidate.category)?candidate.category:'ATTRACTION';
+    $('indoor').checked=['FOOD','CAFE','CULTURE','SHOPPING'].includes(candidate.category);
+  }
+  const current=candidate&&inDraft(candidate.placeId);
+  if(candidate?.minutes) $('stay').value=current?.minutes||candidate.minutes;
+  $('stay').disabled=!!current;
+  syncPinAction();
+  if(point) setPlacePoint(point);
+  else drawPin(true);
+  $('custom').scrollIntoView({block:'start'});
+}
+function displayPlaceMatches(items,nearby=false,q='') {
+  mapSearch={items,nearby,q};
+  renderMapResults();
+}
+function renderMapResults(){
+  if(!mapSearch) return;
+  const {items,nearby,q}=mapSearch;
+  const box=$('worldResults'), top=box.scrollTop;
+  box.replaceChildren();
+  if(!items.length){
+    box.textContent=nearby?'가까운 명소를 찾지 못했어요. 명소 이름을 입력하거나 지도에서 지정하세요.':
+      '지도 검색 결과가 없어요. 다른 표기나 주소로 검색하거나 직접 추가하세요.';
+    return;
+  }
+  items.forEach((point,i)=>{
+    const row=document.createElement('div');
+    const suggested=!nearby&&items.length>1&&i===0;
+    const review=suggested||point.approximate;
+    const saved=trip.candidates.find(c=>c.lat===point.lat&&c.lon===point.lon&&c.name===point.name.trim().slice(0,100));
+    const on=saved&&(manualMode?inDraft(saved.placeId):saved.selected);
+    const needsReview=saved?trip.locations[saved.id]?.status==='CHECK':review;
+    const label=manualMode?(on?`✓ ${on.dayNo}일차에 담김`:`＋ ${editDay}일차에 넣기`):'지도에서 선택';
+    const distance=point.source==='Wikipedia'?'':' · '+distanceLabel(distanceTo(trip.lodging,point));
+    row.className='mapResult'+(suggested?' recommended':'');
+    row.innerHTML=`<button type="button" class="quickPlace" aria-pressed="${!!on}">
+      <strong>${esc(point.name)}</strong>
+      ${needsReview?`<span class="review">${suggested&&!saved?'자동 선택 · ':''}확인 필요</span>`:''}
+      <small>${esc(point.address)}${distance} · ${esc(point.source)}</small>
+      <b>${resolving?.placeId?'이 지점으로 변경':label}</b></button>
+      <div>${manualMode?`<button class="link mapAdjust" type="button">지도·정보</button>`:''}
+      ${point.url?link(point.url,'출처 ↗'):''}</div>`;
+    const details=()=>{
+      const candidate=resolving||saved;
+      startManual(pointName(candidate,point),point,candidate);
+      if(candidate) {
+        $('refineQuery').value=q||candidate.name;
+        $('resolveMatches').textContent=point.address;
+      } else {
+        $('category').value=guessCategory(point);
+        $('indoor').checked=['FOOD','CAFE','CULTURE','SHOPPING'].includes(val('category'));
+      }
+    };
+    row.querySelector('.quickPlace').onclick=()=>{
+      if(!manualMode) return details();
+      if(saved&&!resolving) return addCandidate(saved);
+      saveMapResult(point,review,items);
+    };
+    if(manualMode) row.querySelector('.mapAdjust').onclick=details;
+    box.append(row);
+  });
+  box.scrollTop=top;
+}
+function guessCategory(p){
+  if(Object.hasOwn(category,p.category)) return p.category;
+  const n=p.name.toLowerCase();
+  if(/카페|커피|베이커리|다방|coffee|caf[eé]|bakery/.test(n)) return 'CAFE';
+  if(/식당|국밥|김밥|횟집|갈비|밀면|떡볶이|주꾸미|쭈꾸미|국수|고기|피자|레스토랑|restaurant|kitchen|bistro/.test(n)) return 'FOOD';
+  if(/공원|해수욕장|산책로|수목원|폭포|beach|park\b/.test(n)) return 'NATURE';
+  if(/박물관|미술관|전시관|museum|gallery/.test(n)) return 'CULTURE';
+  if(/시장|백화점|아울렛|market|mall/.test(n)) return 'SHOPPING';
+  return 'ATTRACTION';
+}
+function pointName(c,p){
+  const name=p.name.trim().slice(0,100);
+  // 도로명 검색 결과가 링크에서 읽은 상호를 덮어쓰지 않게 한다.
+  if(!c||name===c.name) return name;
+  if(!c.sources.length || p.source?.includes('소상공인')) return name.includes('도로 위치')?c.name:name;
+  const compact=s=>s.replace(/\s+/g,'').toLowerCase();
+  return !name.includes('도로 위치')&&compact(name).includes(compact(c.name))?name:c.name;
+}
+function saveMapResult(p,needsReview,choices=[]){
+  const c=resolving;
+  const type=c?val('category'):guessCategory(p);
+  savePin({name:pointName(c,p),category:type,lat:p.lat,lon:p.lon,
+    address:(p.source==='Wikipedia'?'':locationAddress(c,p)).slice(0,300),
+    indoor:c?$('indoor').checked:['FOOD','CAFE','CULTURE','SHOPPING'].includes(type),
+    minutes:c?($('stay').disabled?c.minutes:+val('stay')):p.stayMinutes||60,candidateId:c?.id,editLocation:!!c?.placeId,
+    needsReview:!c?.placeId&&needsReview},choices);
+}
+function nearbyPlaces() {
+  ++searchSeq;
+  message('','searchHint');
+  run('숙소 주변의 명소를 찾고 있어요',async()=>{
+    const {lat,lon}=trip.lodging;
+    const args=new URLSearchParams({lat:lat.toFixed(3),lon:lon.toFixed(3),country:trip.destination.countryCode});
+    const places=await api('/geo/nearby?'+args);
+    displayPlaceMatches(places,true);
+    $('worldResults').scrollIntoView({block:'nearest'});
+  });
+}
+function locateCandidate(c,branch) {
+  const q=!c.placeId&&c.areaHint&&/\d/.test(c.areaHint)?c.areaHint:c.name;
+  startManual(c.name,null,c);
+  $('refineQuery').value=q;
+  const prefetched=trip.locations[c.id];
+  const choices=prefetched?.matches||[];
+  if(choices.length){
+    const current=choices.findIndex(m=>m.lat===c.lat&&m.lon===c.lon);
+    showCandidatePoints(c,q,choices,branch===undefined?Math.max(0,current):Number(branch));
+  } else if(c.placeId) {
+    showCandidatePoints(c,q,[{name:c.name,lat:c.lat,lon:c.lon,address:c.areaHint,source:'저장한 위치'}]);
+  } else if(prefetched?.status==='NOT_FOUND') showCandidatePoints(c,q,[]);
+  else findCandidatePoint();
+}
+function showCandidatePoints(c,q,items,initial=0){
+  const target=c.areaHint===q?q:trip.request.city+' '+q;
+  const box=$('resolveMatches');
+  const select=(p,automatic=false)=>{
+    const buttons=box.querySelectorAll('button');
+    buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(items[i]===p)));
+    $('placeName').value=pointName(c,p);
+    setPlacePoint(p);
+    if(items.length>1 && !p.name.includes('도로 위치')) placeAddress=p.address||c.areaHint||'';
+    if(c.placeId && p.lat===c.lat&&p.lon===c.lon) {
+      $('placeName').value=c.name;
+      placeAddress=c.areaHint||placeAddress;
+    }
+    if(automatic&&(items.length>1||p.approximate||trip.locations[c.id]?.status==='CHECK')){
+      if(!c.placeId) unconfirmedOptions=items;
+      $('placeAccuracy').textContent=p.source?.startsWith('Geolonia')&&p.approximate?
+        '확인 필요 · 블록 중심의 추정 위치예요. 원문 주소의 건물·층을 확인하고 핀을 조정하세요.':
+        `확인 필요 · ${c.placeId?'저장한 위치':'자동 선택한 위치'}의 지점과 주소를 확인하세요.`+(items.length>1?' 다른 결과를 누르면 핀이 바뀝니다.':'');
+    }
+  };
+  showMatches('resolveMatches',items,p=>select(p),'위치를 찾지 못했어요. 주소로 다시 검색하거나 지도에서 지정하세요.',trip.lodging);
+  box.insertAdjacentHTML('beforeend',`<p class="hint">${link(mapsURL(target),trip.destination.countryCode==='KR'?'카카오맵 ↗':'Google 지도 ↗')} · 좌표를 붙여넣거나 지도를 눌러도 돼요.</p>`);
+  $('quickConfirm').hidden=!items.length;
+  if(items.length) {
+    const choice=items[initial]||items[0];
+    select(choice,true);
+    const active=box.querySelector('[aria-pressed=true]');
+    if(active) box.scrollTop=active.offsetTop-box.querySelector('button').offsetTop;
+  }
+  $('custom').scrollIntoView({block:'start'});
+}
+function findCandidatePoint(){
+  const q=val('refineQuery');
+  if(!q||!resolving) return;
+  const c=resolving, box=$('resolveMatches');
+  box.replaceChildren();
+  $('quickConfirm').hidden=true;
+  if(!c.placeId){
+    unconfirmedOptions=[];
+    $('placeLat').value=$('placeLon').value='';
+    placeAddress='';
+    $('placeAccuracy').textContent='';
+    drawPin(true);
+  }
+  run('후보의 위치를 찾고 있어요',async()=>{
+    try {
+      const items=await findLocations(q,c.areaHint===q?'address':'place',trip.destination.countryCode,trip.lodging);
+      if(trip.hasCatalog && statusInfo.places==='tourapi') {
+        const more=await api(url('/places?keyword='+encodeURIComponent(q))).catch(()=>[]);
+        items.push(...more.map(p=>({...p,source:'한국관광공사'})));
+      }
+      showCandidatePoints(c,q,items);
+    }catch(e){box.textContent=e.message;}
+    $('custom').scrollIntoView({block:'start'});
+  });
+}

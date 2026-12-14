@@ -5,6 +5,7 @@ import dev.planpick.domain.PlaceCategory;
 import dev.planpick.place.NameMatcher;
 import dev.planpick.place.PlaceProvider;
 import dev.planpick.place.PlaceQuery;
+import dev.planpick.place.SamplePlaceProvider;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -31,7 +32,7 @@ public class CandidateResolver {
         Place best = null;
         double bestScore = 0;
         List<Place> pool = new ArrayList<>(places.search(new PlaceQuery(city, null, name, false, 20)));
-        if (pool.isEmpty()) {
+        if (pool.isEmpty() && places instanceof SamplePlaceProvider) {
             for (PlaceCategory c : PlaceCategory.values()) {
                 pool.addAll(places.search(new PlaceQuery(city, c, "", false, 20)));
             }
@@ -46,31 +47,35 @@ public class CandidateResolver {
         return bestScore >= MATCH_THRESHOLD ? Optional.ofNullable(best) : Optional.empty();
     }
 
-    /** 기존 후보에 새로 뽑은 것을 합친다. 같은 장소 id 또는 같은 정규화 이름이면 언급 수만 늘린다. */
+    /** 같은 장소는 출처를 합치고 이름이 같아도 번지가 다른 지점은 분리한다. */
     public List<Candidate> merge(Collection<Candidate> existing, ExtractedPlaces extracted, SourceText source,
                                  String city) {
-        Map<String, Candidate> byKey = new LinkedHashMap<>();
-        existing.forEach(c -> byKey.put(key(c.placeId(), c.name()), c));
-        Candidate.SourceRef ref = new Candidate.SourceRef(source.url(), source.platform(), source.title());
+        return merge(existing, extracted, source, city, true);
+    }
+
+    public List<Candidate> merge(Collection<Candidate> existing, ExtractedPlaces extracted, SourceText source,
+                                 String city, boolean useCatalog) {
+        Map<String, Candidate> byId = new LinkedHashMap<>();
+        existing.forEach(c -> byId.put(c.id(), c));
         for (ExtractedPlaces.Item item : extracted.places) {
             if (item.name == null || item.name.isBlank()) {
                 continue;
             }
-            Optional<Place> place = match(item.name, city);
-            String k = key(place.map(Place::id).orElse(null), item.name);
-            Candidate old = byKey.get(k);
-            if (old != null) {
-                List<Candidate.SourceRef> refs = new ArrayList<>(old.sources());
-                if (refs.stream().noneMatch(r -> r.url().equals(ref.url()))) {
-                    refs.add(ref);
-                }
-                byKey.put(k, new Candidate(old.id(), old.name(), old.category(), old.placeId(), old.lat(), old.lon(),
-                        old.reason(), old.quote(), old.stance(), refs, refs.size(), old.selected()));
-                continue;
-            }
-            byKey.put(k, new Candidate(
+            // 이름이 정확히 같은 지역 예시를 먼저 연결하고, 나머지는 별도 위치 검색에 맡긴다.
+            String building = StructuredPlaces.building(item.areaHint);
+            Optional<Place> place = building.isBlank() && useCatalog && places instanceof SamplePlaceProvider
+                    ? match(item.name, city).filter(p -> NameMatcher.normalize(item.name).equals(NameMatcher.normalize(p.name())))
+                    : Optional.empty();
+            String name = place.map(Place::name).orElse(item.name.trim());
+            String normalized = NameMatcher.normalize(name);
+            Candidate old = byId.values().stream()
+                    .filter(c -> normalized.equals(NameMatcher.normalize(c.name())))
+                    .filter(c -> sameBranch(c, building, item.mapUrl))
+                    .findFirst().orElse(null);
+            Candidate.SourceRef ref = new Candidate.SourceRef(source.url(), source.platform(), source.title(), item.mapUrl);
+            Candidate candidate = new Candidate(
                     "cand-" + UUID.randomUUID().toString().substring(0, 8),
-                    place.map(Place::name).orElse(item.name.trim()),
+                    name,
                     place.map(p -> p.category().name()).orElse(item.category == null ? "" : item.category),
                     place.map(Place::id).orElse(null),
                     place.map(Place::lat).orElse(null),
@@ -78,12 +83,21 @@ public class CandidateResolver {
                     item.reason == null ? "" : item.reason,
                     item.quote == null ? "" : item.quote,
                     item.stance == null ? ExtractedPlaces.Stance.NEUTRAL : item.stance,
-                    List.of(ref), 1, false));
+                    List.of(ref), 1, false, item.areaHint, item.feature, item.tip, place.map(Place::stayMinutes).orElse(60));
+            if (old == null) {
+                byId.put(candidate.id(), candidate);
+            } else {
+                byId.put(old.id(), old.withSourcesFrom(candidate));
+            }
         }
-        return new ArrayList<>(byKey.values());
+        return new ArrayList<>(byId.values());
     }
 
-    private static String key(String placeId, String name) {
-        return placeId != null ? "id:" + placeId : "name:" + NameMatcher.normalize(name);
+    private static boolean sameBranch(Candidate existing, String building, String mapUrl) {
+        String previous = StructuredPlaces.building(existing.areaHint());
+        List<String> maps = existing.sources().stream().map(Candidate.SourceRef::mapUrl)
+                .filter(url -> url != null && !url.isBlank()).toList();
+        if (maps.isEmpty()) return StructuredPlaces.sameBranch(building, mapUrl, previous, "");
+        return maps.stream().anyMatch(url -> StructuredPlaces.sameBranch(building, mapUrl, previous, url));
     }
 }

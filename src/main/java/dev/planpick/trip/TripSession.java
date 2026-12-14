@@ -7,6 +7,7 @@ import dev.planpick.domain.TripRequest;
 import dev.planpick.domain.WeatherDay;
 import dev.planpick.factcheck.FactCheckResult;
 import dev.planpick.route.MoveScenario;
+import dev.planpick.place.PlaceProvider;
 import dev.planpick.sns.Candidate;
 
 import java.time.LocalDate;
@@ -27,9 +28,14 @@ public class TripSession {
     }
 
     final String id;
-    final TripRequest request;
+    final TripPlaces places;
+    Destination destination;
+    TripRequest request;
+    long revision;
     MoveScenario scenario;
     final Map<String, Candidate> candidates = new LinkedHashMap<>();
+    final Map<String, Views.Lookup> locations = new LinkedHashMap<>();
+    Views.ManualDraft manual;
     final List<Views.SourceLog> sources = new ArrayList<>();
     final List<Booking> bookings = new ArrayList<>();
     GeoPoint lodging;
@@ -43,7 +49,33 @@ public class TripSession {
     /** 날짜별로 다녀왔거나 건너뛴 장소 id. */
     final Map<Integer, Set<String>> finished = new HashMap<>();
 
-    TripSession(String id, TripRequest request, MoveScenario scenario) {
+    final Map<Integer, Set<String>> skipped = new HashMap<>();
+
+    void requireEditable() {
+        if (status == Status.CONFIRMED) {
+            throw new IllegalStateException("먼저 일정 확정을 풀어 주세요.");
+        }
+    }
+
+    void invalidatePlan() {
+        requireEditable();
+        revision++;
+        lastRun = null;
+        status = Status.DRAFT;
+        factChecks.clear();
+        finished.clear();
+        skipped.clear();
+    }
+
+    void checkRevision(long expected) {
+        if (revision != expected) {
+            throw new IllegalStateException("처리 중 여행 정보가 바뀌었어요. 새로고침하고 다시 시도해 주세요.");
+        }
+    }
+
+    TripSession(String id, TripRequest request, MoveScenario scenario, PlaceProvider places, Destination destination) {
+        this.destination = destination;
+        this.places = new TripPlaces(places, request.city(), destination);
         this.id = id;
         this.request = request;
         this.scenario = scenario;

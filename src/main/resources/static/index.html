@@ -1,354 +1,273 @@
-<!DOCTYPE html>
-<html lang="ko">
+<!doctype html>
+<html lang="ko" data-type="software">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PlanPick 여행 일정 에이전트</title>
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<style>
-  :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2329; --muted:#66707a; --accent:#2f6fde;
-          --ok:#1f8a4c; --warn:#b7791f; --bad:#c53030; }
-  * { box-sizing:border-box; }
-  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
-         background:var(--bg); color:var(--text); font-size:14px; }
-  header { padding:14px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
-  header h1 { font-size:18px; margin:0; }
-  .pill { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--muted); }
-  .pill.on { background:#e6f4ea; color:var(--ok); }
-  main { display:grid; grid-template-columns: 420px 1fr; gap:16px; padding:16px; }
-  @media (max-width: 960px) { main { grid-template-columns: 1fr; } #map { height:360px !important; } }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
-  .card h2 { font-size:15px; margin:0 0 10px; }
-  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
-  input, select, textarea { width:100%; padding:7px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
-  textarea { min-height:60px; }
-  .row { display:flex; gap:8px; } .row > * { flex:1; }
-  button { padding:7px 12px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px;
-           cursor:pointer; font:inherit; }
-  button.ghost { background:#fff; color:var(--accent); }
-  button:disabled { opacity:.5; cursor:default; }
-  .muted { color:var(--muted); font-size:12px; }
-  .err { color:var(--bad); font-size:12px; }
-  .cand { display:flex; gap:8px; padding:8px 0; border-top:1px solid var(--line); align-items:flex-start; }
-  .cand:first-child { border-top:0; }
-  .cand input { width:auto; margin-top:3px; }
-  .badge { font-size:11px; padding:1px 6px; border-radius:4px; margin-left:4px; }
-  .b-OK { background:#e6f4ea; color:var(--ok); } .b-CAUTION { background:#fdf3e1; color:var(--warn); }
-  .b-PROBLEM { background:#fde8e8; color:var(--bad); } .b-UNKNOWN { background:#eef2f7; color:var(--muted); }
-  #map { height:520px; border-radius:10px; border:1px solid var(--line); }
-  .tabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
-  .tabs button { background:#fff; color:var(--text); border-color:var(--line); }
-  .tabs button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
-  .stop { display:flex; gap:10px; padding:8px 0; border-top:1px dashed var(--line); }
-  .stop .num { width:24px; height:24px; border-radius:50%; color:#fff; display:flex; align-items:center;
-               justify-content:center; font-size:12px; flex-shrink:0; }
-  .leg { font-size:12px; color:var(--muted); padding:2px 0 2px 34px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { border-bottom:1px solid var(--line); padding:6px; text-align:left; vertical-align:top; }
-  th { background:#f1f3f6; font-weight:600; }
-  .issues li { margin:3px 0; }
-  .next { border:2px solid var(--accent); border-radius:10px; padding:12px; }
-  .next h3 { margin:0 0 6px; font-size:16px; }
-  details summary { cursor:pointer; color:var(--muted); font-size:12px; }
-  .hidden { display:none; }
-  @media print { header, aside, #map, .tabs, .no-print { display:none !important; } main { display:block; } }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#2057de">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="description" content="예약한 교통편과 숙소에 맞춰 국내외 여행의 날짜별 동선을 만드세요.">
+  <title>PlanPick · 내 여행 일정</title>
+  <link rel="icon" href="plane.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="locations.js"></script>
+  <link rel="stylesheet" href="planner.css">
+  <script defer src="planner.js"></script>
+  <link rel="stylesheet" href="maps.css">
+  <script defer src="maps.js"></script>
+  <link rel="stylesheet" href="image-export.css">
+  <script defer src="image-zip.js"></script>
+  <script defer src="route-sketch.js"></script>
+  <script defer src="image-export.js"></script>
+  <script defer src="app.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
 <header>
-  <h1>PlanPick</h1>
-  <span class="muted">SNS 추천을 모아 고르고, Claude 에이전트가 동선과 시간을 짜는 여행 플래너</span>
-  <span id="engine" class="pill">확인 중</span>
-</header>
-<main>
-<aside>
-  <section class="card" id="create-card">
-    <h2>1. 여행 만들기</h2>
-    <div class="row">
-      <div><label>도시</label><select id="city"><option>서울</option><option>부산</option></select></div>
-      <div><label>시작일</label><input type="date" id="start"></div>
-      <div><label>일수</label><input type="number" id="days" min="1" max="7" value="2"></div>
+  <div class="wrap top">
+    <div class="brand"><img alt="" src="plane.svg" width="34" height="34">PlanPick</div>
+    <ol id="steps" aria-label="일정 만들기 단계">
+      <li aria-current="step"><b>1</b>예약 정보</li><li><b>2</b>장소 선택</li><li><b>3</b>여행 일정</li>
+    </ol>
+    <div class="tools">
+      <button class="plain" id="restart" hidden>새 여행</button>
+      <button class="plain" id="help"><span class="question">?</span>도움말</button>
     </div>
-    <div class="row">
-      <div><label>하루 시작</label><input type="time" id="dayStart" value="09:30"></div>
-      <div><label>하루 끝</label><input type="time" id="dayEnd" value="21:00"></div>
-      <div><label>속도</label><select id="pace"><option value="RELAXED">여유</option><option value="NORMAL" selected>보통</option><option value="PACKED">빡빡</option></select></div>
-    </div>
-    <label>관심사 (쉼표로)</label><input id="interests" placeholder="야경, 시장, 전시">
-    <label>메모</label><input id="notes" placeholder="부모님과 함께, 많이 걷기 힘들어요">
-    <div style="margin-top:10px"><button id="btn-create">여행 만들기</button></div>
-  </section>
-
-  <section class="card hidden" id="source-card">
-    <h2>2. 추천 링크로 후보 모으기</h2>
-    <label>블로그, 유튜브 브이로그, 인스타그램 링크</label>
-    <input id="url" placeholder="https://blog.naver.com/... 또는 https://youtu.be/...">
-    <details><summary>자막이나 캡션 붙여넣기 (선택)</summary>
-      <textarea id="pasted" placeholder="자동으로 읽지 못한 자막·캡션이나 추가 메모"></textarea>
-    </details>
-    <div style="margin-top:8px"><button id="btn-source">후보 뽑기</button></div>
-    <div id="sources" class="muted" style="margin-top:8px"></div>
-    <div id="candidates" style="margin-top:8px"></div>
-    <div class="row no-print" style="margin-top:8px"><button class="ghost" id="btn-check">후보 팩트체크</button></div>
-  </section>
-
-  <section class="card hidden" id="booking-card">
-    <h2>3. 항공권, 숙소</h2>
-    <label>예약 캡처 올리기 (이름, 예약번호는 읽지 않아요)</label>
-    <input type="file" id="booking-file" accept="image/png,image/jpeg,image/webp">
-    <details><summary>직접 입력</summary>
-      <div class="row">
-        <div><label>가는 편 도착</label><input type="datetime-local" id="arr"></div>
-        <div><label>오는 편 출발</label><input type="datetime-local" id="dep"></div>
-      </div>
-      <label>숙소 이름</label><input id="hotel">
-      <button class="ghost" id="btn-manual" style="margin-top:8px">저장</button>
-    </details>
-    <div class="muted" style="margin-top:6px">숙소 위치는 지도를 눌러 정할 수 있어요. <button class="ghost" id="btn-pin">지도에서 숙소 찍기</button></div>
-    <div id="bookings" style="margin-top:8px"></div>
-  </section>
-
-  <section class="card hidden" id="plan-card">
-    <h2>4. 일정 만들기</h2>
-    <div class="row">
-      <div><label>이동 시나리오</label>
-        <select id="scenario">
-          <option value="BALANCED">균형 (가까우면 도보)</option>
-          <option value="BUDGET">비용 절약</option>
-          <option value="FAST">시간 절약 (택시 활용)</option>
-          <option value="RAINY">비 오는 날 (도보 최소)</option>
-        </select></div>
-      <div><label>엔진</label>
-        <select id="engineSel"><option value="auto">자동</option><option value="claude">Claude 에이전트</option><option value="baseline">기본 플래너</option></select></div>
-    </div>
-    <div class="row" style="margin-top:10px">
-      <button id="btn-plan">일정 만들기</button>
-      <button class="ghost" id="btn-confirm" disabled>이 일정으로 확정</button>
-    </div>
-    <div id="plan-meta" class="muted" style="margin-top:8px"></div>
-  </section>
-</aside>
-
-<section>
-  <div id="map"></div>
-  <div class="card" style="margin-top:14px">
-    <div class="tabs" id="tabs"></div>
-    <div id="panel" class="muted">여행을 만들면 여기에 일정이 보여요.</div>
   </div>
-</section>
-</main>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-const COLORS = ['#2f6fde', '#e0712b', '#1f8a4c', '#9b4dca', '#c53030', '#0f8b8d', '#a16207'];
-const CATEGORY = {ATTRACTION:'명소', CULTURE:'문화', NATURE:'자연', FOOD:'식당', CAFE:'카페', SHOPPING:'쇼핑', NIGHTVIEW:'야경'};
-const WEATHER_CREDIT = ' · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)';
-let trip = null, view = 'plan', pinMode = false, nextState = null;
-const map = L.map('map').setView([37.5665, 126.978], 12);
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
-const layer = L.layerGroup().addTo(map);
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const safeUrl = u => /^https:\/\//.test(u || '') ? esc(u) : '#';
-
-async function api(method, path, body, isForm) {
-  const opt = {method, headers: {}};
-  if (body && !isForm) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
-  if (isForm) opt.body = body;
-  const res = await fetch('/api' + path, opt);
-  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
-  if (!res.ok) throw new Error(data.error || '요청이 실패했어요.');
-  return data;
-}
-async function run(btn, fn) {
-  btn.disabled = true; const old = btn.textContent; btn.textContent = '처리 중...';
-  try { await fn(); } catch (e) { alert(e.message); } finally { btn.disabled = false; btn.textContent = old; }
-}
-
-api('GET', '/status').then(s => {
-  $('engine').textContent = s.claude ? 'Claude 연결됨' : '키 없음: 기본 플래너로 동작';
-  $('engine').className = 'pill' + (s.claude ? ' on' : '');
-});
-$('start').value = new Date(Date.now() + 864e5 * 3).toISOString().slice(0, 10);
-
-$('btn-create').onclick = e => run(e.target, async () => {
-  trip = await api('POST', '/trips', {trip: {
-    city: $('city').value, startDate: $('start').value, days: +$('days').value,
-    dayStart: $('dayStart').value, dayEnd: $('dayEnd').value, pace: $('pace').value,
-    interests: $('interests').value.split(',').map(s => s.trim()).filter(Boolean), notes: $('notes').value}});
-  ['source-card', 'booking-card', 'plan-card'].forEach(id => $(id).classList.remove('hidden'));
-  render();
-});
-$('btn-source').onclick = e => run(e.target, async () => {
-  trip = await api('POST', `/trips/${trip.id}/sources`, {url: $('url').value, pastedText: $('pasted').value});
-  $('url').value = ''; $('pasted').value = ''; render();
-});
-$('btn-check').onclick = e => run(e.target, async () => { trip = await api('POST', `/trips/${trip.id}/fact-check`); render(); });
-$('booking-file').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  const fd = new FormData(); fd.append('file', f);
-  try { trip = await api('POST', `/trips/${trip.id}/bookings/image`, fd, true); render(); } catch (err) { alert(err.message); }
-  e.target.value = '';
-};
-$('btn-manual').onclick = e => run(e.target, async () => {
-  if ($('arr').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'FLIGHT', arrivalTime:$('arr').value, departureTime:$('arr').value, arrivalAirport: trip.request.city});
-  if ($('dep').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'FLIGHT', departureTime:$('dep').value, arrivalTime:$('dep').value, departureAirport: trip.request.city});
-  if ($('hotel').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'HOTEL', hotelName:$('hotel').value});
-  render();
-});
-$('btn-pin').onclick = () => { pinMode = true; alert('지도에서 숙소 위치를 눌러 주세요.'); };
-map.on('click', async ev => {
-  if (!pinMode || !trip) return; pinMode = false;
-  const hotel = trip.bookings.find(b => b.kind === 'HOTEL');
-  trip = await api('PUT', `/trips/${trip.id}/lodging`, {lat: ev.latlng.lat, lon: ev.latlng.lng, name: hotel?.title || '숙소'});
-  render();
-});
-$('scenario').onchange = async () => { trip = await api('PUT', `/trips/${trip.id}/scenario`, {scenario: $('scenario').value}); };
-$('btn-plan').onclick = e => run(e.target, async () => {
-  trip = await api('POST', `/trips/${trip.id}/plan?engine=${$('engineSel').value}`); view = 'plan'; render();
-});
-$('btn-confirm').onclick = e => run(e.target, async () => {
-  trip = trip.status === 'CONFIRMED' ? await api('DELETE', `/trips/${trip.id}/confirm`) : await api('POST', `/trips/${trip.id}/confirm`);
-  view = trip.status === 'CONFIRMED' ? 'summary' : 'plan'; render();
-});
-
-function fcBadge(placeId) {
-  const f = trip.factChecks?.[placeId]; if (!f) return '';
-  const label = {OK:'확인됨', CAUTION:'주의', PROBLEM:'문제', UNKNOWN:'정보 부족'}[f.level];
-  const tip = f.findings.map(x => x.message).join('\n');
-  return `<span class="badge b-${f.level}" title="${esc(tip)}">${label}</span>`;
-}
-
-function render() {
-  if (!trip) return;
-  $('scenario').value = trip.scenario;
-  $('sources').innerHTML = trip.sources.map(s => `<div>• ${esc(s.title || s.url || '붙여넣은 글')} (${esc(s.platform)}, ${esc(s.extractor)}): ${s.found}곳
-     ${s.note ? `<div>${esc(s.note)}</div>` : ''}${s.error ? `<div class="err">${esc(s.error)}</div>` : ''}</div>`).join('');
-  const sug = Object.fromEntries((trip.suggestions || []).map(s => [s.candidateId, s]));
-  $('candidates').innerHTML = trip.candidates.length ? trip.candidates.map(c => `
-    <div class="cand">
-      <input type="checkbox" data-cid="${esc(c.id)}" ${c.selected ? 'checked' : ''} ${c.placeId ? '' : 'disabled'}>
-      <div>
-        <b>${esc(c.name)}</b> <span class="muted">${esc(CATEGORY[c.category] || c.category)}</span>
-        ${c.mentions > 1 ? `<span class="badge b-OK">${c.mentions}곳에서 언급</span>` : ''}
-        ${c.stance === 'NOT_RECOMMEND' ? '<span class="badge b-PROBLEM">비추천</span>' : ''}
-        ${c.placeId ? fcBadge(c.placeId) : '<span class="badge b-UNKNOWN">장소 데이터에 없음</span>'}
-        <div class="muted">${esc(c.reason)} ${c.quote ? `“${esc(c.quote)}”` : ''}</div>
-        ${sug[c.id] ? `<div class="muted">${sug[c.id].dayNo}일차 동선에서 약 ${sug[c.id].km}km</div>` : ''}
-        <div class="muted">${c.sources.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.platform)}</a>`).join(' ')}</div>
+</header>
+<main class="wrap" id="main">
+  <noscript>이 페이지를 사용하려면 자바스크립트를 켜 주세요.</noscript>
+  <div id="error" role="alert" hidden></div>
+  <section id="booking" aria-labelledby="bookingTitle">
+    <div class="heading">
+      <div><h1 id="bookingTitle" tabindex="-1">예약한 여행 정보</h1>
+        <p>여행지에서 보낼 수 있는 시간을 교통편과 숙소에 맞춰 계산해요.</p></div>
+      <button class="outline" id="demo"><span data-icon="spark"></span>예시로 채우기</button>
+    </div>
+    <form id="reservations" class="split">
+      <div class="panel form-panel">
+        <fieldset>
+          <legend><span data-icon="pin"></span>여행지</legend>
+          <div class="segments" role="group" aria-label="여행 지역">
+            <label><input type="radio" name="region" value="KR" checked>국내 여행</label>
+            <label><input type="radio" name="region" value="WORLD">해외 여행</label>
+          </div>
+          <div class="inline">
+            <input type="search" id="citySearch" required aria-label="목적지 도시" maxlength="100" placeholder="도시 이름 입력" autocomplete="off">
+            <button type="button" class="outline" id="findCity">도시 검색</button>
+          </div>
+          <div id="cityResults" class="matches" aria-live="polite"></div>
+          <div id="shortcuts" class="shortcuts"></div>
+          <p class="hint" id="localZone"></p>
+          <label id="zoneField" hidden>여행지 시간대<select id="timezone"></select></label>
+        </fieldset>
+        <fieldset>
+          <legend><span data-icon="plane"></span>예약한 교통편</legend>
+          <div class="transport">
+            <label>가는 편<select id="arrivalMode"></select></label>
+            <label>도착 날짜<input type="date" id="arrivalDate" aria-label="가는 편 도착일" required></label>
+            <label>도착 시각<input type="time" id="arrivalTime" aria-label="가는 편 도착 시각" required></label>
+          </div>
+          <div class="transport">
+            <label>오는 편<select id="departureMode"></select></label>
+            <label>출발 날짜<input type="date" id="departureDate" aria-label="오는 편 출발일" required></label>
+            <label>출발 시각<input type="time" id="departureTime" aria-label="오는 편 출발 시각" required></label>
+          </div>
+          <p class="hint">여행지 현지 시각으로 입력하세요. 당일 여행부터 최대 7일까지 가능해요.</p>
+          <details id="stations">
+            <summary>공항 · 기차역 · 터미널 입력 (선택)</summary>
+            <div class="pair">
+              <label>가는 편 도착지<input id="arrivalStation" maxlength="100"></label>
+              <label>오는 편 출발지<input id="departureStation" maxlength="100"></label>
+            </div>
+          </details>
+          <details id="scan" hidden>
+            <summary>예약 캡처에서 불러오기</summary>
+            <p class="hint">이미지가 Claude에 전송돼요. 개인정보를 가리고 한 장씩 올린 뒤 인식한 값을 확인해 주세요.</p>
+            <div class="pair"><label>예약 종류<select id="scanType"><option value="arrival">가는 편</option><option value="departure">오는 편</option><option value="hotel">숙소</option></select></label>
+              <label>캡처 이미지 (5MB 이하)<input type="file" id="file" accept="image/png,image/jpeg,image/webp"></label></div>
+            <div role="status" id="scanResult"></div>
+          </details>
+        </fieldset>
+        <fieldset class="lodging">
+          <legend><span data-icon="bed"></span>숙소</legend>
+          <div class="inline hotel-search">
+            <input id="hotel" required maxlength="100" aria-label="숙소 이름 또는 주소" placeholder="숙소 이름 또는 주소" autocomplete="off">
+            <button type="button" class="outline" id="findHotel">숙소 검색</button>
+          </div>
+          <div id="hotelResults" class="matches" aria-live="polite"></div>
+          <div class="locActions">
+            <button type="button" class="link" id="postcode">국내 주소 찾기</button>
+            <a id="googleHotel" target="_blank" rel="noopener noreferrer" hidden>Google 지도에서 찾기 ↗</a>
+            <button type="button" class="link" id="pin">지도에서 직접 지정</button>
+            <select id="area" aria-label="근처 동네로 지정"></select>
+          </div>
+          <p id="chosenAddress" role="status" class="hint"></p>
+          <div id="picker" hidden>
+            <div class="inline"><input id="hotelCoords" aria-label="숙소 좌표 또는 지도 URL" placeholder="위도, 경도 또는 Google 지도 URL"><button type="button" class="outline" id="useHotelCoords">적용</button></div>
+            <div id="pinMap" class="map" aria-label="숙소 지도"></div>
+            <p class="hint" id="mapNote">숙소를 누르거나 좌표를 입력해 주세요.</p>
+            <div class="pair"><label>위도<input id="lat" type="number" step="any" min="-90" max="90"></label>
+              <label>경도<input id="lon" type="number" step="any" min="-180" max="180"></label></div>
+          </div>
+        </fieldset>
+        <details id="options">
+          <summary><span data-icon="sliders"></span>여행 스타일<span id="optionSummary"></span></summary>
+          <div class="pair">
+            <label>하루 시작<input type="time" id="dayStart" value="09:30" required></label>
+            <label>하루 종료<input type="time" id="dayEnd" value="21:00" required></label>
+            <label>여행 속도<select id="pace">
+              <option value="RELAXED">여유롭게 · 4곳</option><option value="NORMAL" selected>보통 · 6곳</option><option value="PACKED">알차게 · 8곳</option>
+            </select></label>
+            <label>이동 방식<select id="scenario"><option value="BALANCED">균형</option><option value="BUDGET">비용 절약</option>
+              <option value="FAST">시간 절약</option><option value="RAINY">도보 최소</option></select></label>
+          </div>
+          <label>관심사 (선택)<input id="interests" placeholder="야경, 시장, 전시 등 최대 5개" maxlength="250"></label>
+          <label id="noteField" hidden>Claude에 요청할 내용 (선택)<input id="notes" maxlength="1000"></label>
+          <div class="pair">
+            <label>체크인 (참고용)<input type="datetime-local" id="checkIn"></label>
+            <label>체크아웃 (참고용)<input type="datetime-local" id="checkOut"></label>
+          </div>
+          <p class="hint">숙소에 짐을 맡길 수 있다고 가정해요. 체크인·아웃 시각은 방문 일정을 제한하지 않아요.</p>
+        </details>
+        <p id="formError" role="alert" hidden></p>
+        <div class="actions"><button type="button" class="outline" id="cancelEdit" hidden>취소</button>
+          <button type="submit" class="primary" id="save">장소 고르기<span data-icon="arrow"></span></button></div>
       </div>
-    </div>`).join('') : '<div class="muted">아직 후보가 없어요.</div>';
-  document.querySelectorAll('[data-cid]').forEach(cb => cb.onchange = async () => {
-    try { trip = await api('PUT', `/trips/${trip.id}/candidates/${cb.dataset.cid}/selection`, {selected: cb.checked}); render(); }
-    catch (e) { alert(e.message); cb.checked = !cb.checked; }
-  });
-  const c = trip.constraints;
-  $('bookings').innerHTML = trip.bookings.map(b => `<div>• ${b.kind === 'FLIGHT' ? '항공' : b.kind === 'HOTEL' ? '숙소' : '기타'}
-     ${esc(b.title)} ${esc(b.start || '')} ${b.uncertainty ? `<span class="muted">(${esc(b.uncertainty)})</span>` : ''}</div>`).join('')
-    + `<div class="muted">첫날 시작 ${esc(c.firstDayStart)}, 마지막 날 끝 ${esc(c.lastDayEnd)}${trip.lodging ? `, 숙소 ${esc(trip.lodging.name)}` : ''}</div>`;
-  $('btn-confirm').disabled = !trip.plan;
-  $('btn-confirm').textContent = trip.status === 'CONFIRMED' ? '확정 풀기' : '이 일정으로 확정';
-  const p = trip.plan;
-  $('plan-meta').innerHTML = p ? `${p.engine === 'claude' ? 'Claude 에이전트' : '기본 플래너'}: ${esc(p.message)}
-     ${p.engine === 'claude' ? `<br>턴 ${p.turns}, 도구 호출 ${p.toolCalls}, 수정 ${p.revisions}회, 약 $${p.usage.costUsd}` : ''}
-     ${p.trace.length ? `<details><summary>에이전트 기록</summary>${p.trace.map(esc).join('<br>')}</details>` : ''}` : '';
-  renderTabs(); renderMap(); renderPanel();
-}
-
-function renderTabs() {
-  const tabs = [['plan', '일정']];
-  if (trip.status === 'CONFIRMED') tabs.push(['summary', '요약표'], ['next', '다음 장소']);
-  $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${view === k ? 'active' : ''}" data-tab="${k}">${l}</button>`).join('');
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { view = b.dataset.tab; nextState = null; renderPanel(); renderMap(); });
-}
-
-function renderMap() {
-  layer.clearLayers(); const bounds = [];
-  if (trip.lodging) { const m = L.marker([trip.lodging.lat, trip.lodging.lon]).bindPopup('숙소: ' + esc(trip.lodging.name)); layer.addLayer(m); bounds.push([trip.lodging.lat, trip.lodging.lon]); }
-  if (view === 'next' && nextState?.next) {
-    const n = nextState.next; bounds.push([n.lat, n.lon]);
-    layer.addLayer(L.circleMarker([n.lat, n.lon], {radius: 11, color: COLORS[0], fillOpacity: .9}).bindPopup(esc(n.name)));
-    if (nextState.currentLat != null) {
-      bounds.push([nextState.currentLat, nextState.currentLon]);
-      layer.addLayer(L.circleMarker([nextState.currentLat, nextState.currentLon], {radius: 7, color: '#333'}).bindPopup(esc(nextState.currentLabel)));
-      layer.addLayer(L.polyline([[nextState.currentLat, nextState.currentLon], [n.lat, n.lon]], {color: COLORS[0], dashArray: '6 6'}));
-    }
-  } else {
-    (trip.plan?.days || []).forEach((d, i) => {
-      const color = COLORS[i % COLORS.length], pts = d.stops.map(s => [s.lat, s.lon]);
-      d.stops.forEach(s => {
-        bounds.push([s.lat, s.lon]);
-        layer.addLayer(L.marker([s.lat, s.lon], {icon: L.divIcon({className: '', html:
-          `<div class="num" style="background:${color};width:22px;height:22px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px">${d.dayNo}-${s.order}</div>`})})
-          .bindPopup(`<b>${esc(s.name)}</b><br>${d.dayNo}일차 ${esc(s.start)}~${esc(s.end)}`));
-      });
-      if (pts.length > 1) layer.addLayer(L.polyline(pts, {color, weight: 3, opacity: .7}));
-    });
-    trip.candidates.filter(c => c.placeId && !(trip.plan?.days || []).some(d => d.stops.some(s => s.placeId === c.placeId)))
-      .forEach(c => { bounds.push([c.lat, c.lon]); layer.addLayer(L.circleMarker([c.lat, c.lon], {radius: 6, color: '#888', dashArray: '3 3'}).bindPopup('후보: ' + esc(c.name))); });
-  }
-  if (bounds.length) map.fitBounds(bounds, {padding: [30, 30], maxZoom: 15});
-}
-
-function legText(l) {
-  if (!l) return '';
-  const opts = l.options.map(o => `${({WALK:'도보', TRANSIT:'대중교통', TAXI:'택시'})[o.mode]} ${o.minutes}분${o.fareWon ? ' ' + o.fareWon.toLocaleString() + '원' : ''}`).join(' · ');
-  return `→ ${esc(l.mode)} 약 ${l.minutes}분 (${l.km}km) <span title="${esc(opts)}">ⓘ</span>
-    <a href="${safeUrl(l.kakaoUrl)}" target="_blank" rel="noopener">카카오맵</a>
-    <a href="${safeUrl(l.googleUrl)}" target="_blank" rel="noopener">구글 지도</a>`;
-}
-
-function renderPanel() {
-  const p = trip.plan;
-  if (view === 'plan') {
-    if (!p) { $('panel').innerHTML = '<div class="muted">후보를 고르고 일정 만들기를 눌러 주세요.</div>'; return; }
-    $('panel').innerHTML = `<p>${esc(p.summary)}</p>` +
-      (p.errors.length ? `<div class="err"><b>고칠 점</b><ul class="issues">${p.errors.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
-      (p.warnings.length ? `<div><b>참고</b><ul class="issues muted">${p.warnings.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
-      p.days.map((d, i) => `<h3 style="color:${COLORS[i % COLORS.length]}">${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3>
-        <div class="muted">${d.weather ? `${esc(d.weather.summary)} ${Math.round(d.weather.tempMin)}~${Math.round(d.weather.tempMax)}°C, 비 ${d.weather.precipitationProbability}%${WEATHER_CREDIT}` : '날씨 예보 없음'}</div>` +
-        d.stops.map(s => `<div class="stop"><div class="num" style="background:${COLORS[i % COLORS.length]}">${s.order}</div>
-          <div><b>${esc(s.start)}~${esc(s.end)} ${esc(s.name)}</b> <span class="muted">${esc(CATEGORY[s.category] || s.category)}${s.indoor ? ', 실내' : ''}</span>
-          ${s.selectedByUser ? '<span class="badge b-OK">내가 고른 곳</span>' : ''} ${fcBadge(s.placeId)}
-          <div class="muted">${esc(s.note)}</div></div></div>${s.legToNext ? `<div class="leg">${legText(s.legToNext)}</div>` : ''}`).join('')).join('');
-  } else if (view === 'summary') {
-    api('GET', `/trips/${trip.id}/summary`).then(sum => {
-      $('panel').innerHTML = `<div class="row no-print" style="margin-bottom:8px">
-          <button class="ghost" onclick="window.print()">인쇄</button>
-          <a href="/api/trips/${trip.id}/summary.csv"><button class="ghost">CSV 받기</button></a>
-          <a href="/api/trips/${trip.id}/summary.md" target="_blank"><button class="ghost">마크다운</button></a></div>` +
-        sum.days.map(d => `<h3>${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3><div class="muted">${esc(d.weather)}${d.weather === '예보 없음' ? '' : WEATHER_CREDIT}</div>
-          <table><tr><th>시간</th><th>장소</th><th>분류</th><th>머무는 시간</th><th>다음 이동</th><th>확인</th></tr>
-          ${d.rows.map(r => `<tr><td>${esc(r.time)}</td><td>${esc(r.place)}<div class="muted">${esc(r.note)}</div></td><td>${esc(r.category)}</td><td>${r.stayMinutes}분</td><td>${esc(r.moveToNext)}</td><td>${esc(r.check)}</td></tr>`).join('')}</table>
-          <div class="muted">도보 약 ${d.walkMinutes}분, 대중교통 약 ${d.transitFareWon.toLocaleString()}원, 택시 약 ${d.taxiFareWon.toLocaleString()}원 (추정)</div>`).join('');
-    }).catch(e => $('panel').textContent = e.message);
-  } else if (view === 'next') {
-    const days = p.days.map(d => `<option value="${d.dayNo}">${d.dayNo}일차 ${esc(d.date)}</option>`).join('');
-    $('panel').innerHTML = `<div class="row no-print"><select id="nday">${days}</select><input type="time" id="nnow">
-        <button class="ghost" id="ngps">지금 위치 쓰기</button><button id="ngo">다음 장소 보기</button></div><div id="nout" style="margin-top:10px"></div>`;
-    $('nnow').value = new Date().toTimeString().slice(0, 5);
-    let pos = null;
-    $('ngps').onclick = () => navigator.geolocation?.getCurrentPosition(g => { pos = g.coords; $('ngps').textContent = '위치 사용 중'; }, () => alert('위치를 가져오지 못했어요.'));
-    const q = () => `now=${$('nnow').value}` + (pos ? `&lat=${pos.latitude}&lon=${pos.longitude}` : '');
-    const show = n => {
-      nextState = n; renderMap();
-      if (n.dayFinished) { $('nout').innerHTML = `<div class="next"><h3>${esc(n.tip)}</h3><button class="ghost" id="nreset">처음부터 다시</button></div>`; $('nreset').onclick = reset; return; }
-      $('nout').innerHTML = `<div class="next"><div class="muted">${esc(n.currentLabel)}에서 출발</div>
-          <h3>다음: ${esc(n.next.name)}</h3>
-          <div>${legText(n.leg)}</div>
-          <div>도착 예상 ${esc(n.eta || '')}, 계획 ${esc(n.next.start)} ${n.delayMinutes ? `(${n.delayMinutes > 0 ? n.delayMinutes + '분 늦음' : -n.delayMinutes + '분 이름'})` : ''}</div>
-          <p><b>${esc(n.tip)}</b></p>
-          <div class="row"><button id="ndone">도착/다녀옴</button><button class="ghost" id="nskip">건너뛰기</button></div></div>
-        <h4>남은 일정 다시 계산</h4><table><tr><th>장소</th><th>계획</th><th>다시 계산</th><th>상태</th></tr>
-        ${n.remaining.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.plannedStart)}</td><td>${esc(r.newStart)}~${esc(r.newEnd)}</td><td>${r.status === 'OK' ? '괜찮아요' : esc(r.status)}</td></tr>`).join('')}</table>
-        <p class="muted">시간은 직선 거리로 어림한 값이에요. 실제 길은 지도 앱 링크로 확인하세요.</p>`;
-      const mark = () => api('POST', `/trips/${trip.id}/days/${$('nday').value}/stops/${n.next.placeId}/done`, {now: $('nnow').value}).then(show);
-      $('ndone').onclick = mark; $('nskip').onclick = mark;
-    };
-    const reset = () => api('DELETE', `/trips/${trip.id}/days/${$('nday').value}/progress`).then(show);
-    $('ngo').onclick = () => api('GET', `/trips/${trip.id}/days/${$('nday').value}/next?${q()}`).then(show).catch(e => alert(e.message));
-  }
-}
-</script>
+      <aside id="preview" aria-label="예약 정보 미리보기"></aside>
+    </form>
+  </section>
+  <section id="places" aria-labelledby="placesTitle" hidden>
+    <div class="heading">
+      <div><h1 tabindex="-1" id="placesTitle">장소와 일정</h1><p id="placeGuide">장소를 검색하거나 링크에서 찾아 일정에 담으세요.</p></div>
+      <button class="outline" id="edit">예약 정보 수정</button>
+    </div>
+    <div class="planBar">
+      <div class="planModes" role="group" aria-label="일정 만들기 방식">
+        <button id="autoMode" aria-pressed="true"><span data-icon="spark"></span>자동 일정</button>
+        <button id="manualMode" aria-pressed="false"><span data-icon="sliders"></span>직접 짜기</button>
+      </div>
+      <div id="editDays" aria-label="추가할 날짜" hidden></div>
+      <div id="planTools"><button class="plain" data-jump="searchBox">장소 찾기</button>
+        <button class="plain" data-jump="candidateBoard">내 후보 <span id="candidateTotal">0</span></button></div>
+    </div>
+    <div class="split planWorkspace">
+      <div class="library">
+        <div class="panel" id="sourceBox">
+          <div class="spread"><h2><span data-icon="link"></span>링크에서 장소 찾기</h2>
+            <button class="plain" data-jump="searchBox">이름·지도 검색</button></div>
+          <form id="sourceForm">
+            <div class="sourceFields">
+              <label>유튜브 · 인스타그램 · 블로그<textarea id="url" rows="2" placeholder="한 줄에 링크 하나씩"></textarea></label>
+              <label>본문이나 자막<textarea id="pasted" rows="2" placeholder="글만 붙여넣어도 돼요."></textarea></label>
+            </div>
+            <div class="spread"><p class="hint">위치 검색을 위해 상호와 주소를 외부 지도·상권 서비스에 보내요.</p>
+              <button class="outline" id="extract">후보 가져오기</button></div>
+          </form>
+          <div id="sources" aria-live="polite"></div>
+        </div>
+        <div class="panel" id="candidateBoard" hidden>
+          <div class="spread resultsHeading"><h2>내 후보 <span class="blue" id="visibleCount"></span></h2>
+            <select id="sortCandidates" aria-label="후보 정렬">
+              <option value="hotel">숙소 가까운 순</option>
+              <option value="route">동선 가까운 순</option>
+              <option value="last">마지막 장소 가까운 순</option>
+              <option value="address">주소별 모아보기</option>
+              <option value="recent">최근 가져온 순</option>
+            </select></div>
+          <div id="filters" role="group" aria-label="장소 유형"></div>
+          <p id="lookupStatus" class="hint" role="status"></p>
+          <div id="candidates"></div>
+        </div>
+        <div class="panel" id="searchBox">
+          <div class="spread"><h2><span data-icon="pin"></span>장소 찾기</h2><button class="plain" data-jump="sourceBox">링크로 찾기</button></div>
+          <form id="searchForm" class="inline">
+            <input id="query" type="search" maxlength="180" aria-label="장소 이름" placeholder="장소 이름이나 주소 검색">
+            <button class="outline">검색</button>
+          </form>
+          <div class="locActions"><button type="button" class="link" id="nearby">숙소 주변 명소 찾기</button>
+            <a id="googlePlace" target="_blank" rel="noopener noreferrer">Google 지도에서 찾기 ↗</a></div>
+          <p class="hint" id="searchHint" role="status" hidden></p>
+          <div id="results"></div>
+          <div id="worldResults" class="matches" aria-live="polite"></div>
+          <details id="custom">
+            <summary>지도에서 장소 추가</summary>
+            <form id="manualForm">
+              <div id="resolveLabel" hidden><p class="hint"></p><button class="link" type="button" id="cancelResolve">후보 연결 취소</button></div>
+              <label>장소 이름<input id="placeName" required maxlength="100"></label>
+              <div class="inline" id="refine" hidden>
+                <input id="refineQuery" aria-label="후보의 상호 또는 주소" placeholder="이름이나 주소로 재검색" maxlength="180">
+                <button class="outline" type="button" id="refineButton">재검색</button>
+              </div>
+              <div id="resolveMatches" class="matches"></div>
+              <p class="hint" id="placeAccuracy"></p>
+              <button class="outline" id="quickConfirm" type="submit" hidden>이 위치로 확인</button>
+              <div class="pair">
+                <label>분류<select id="category">
+                  <option value="ATTRACTION">명소</option><option value="FOOD">식당</option><option value="CAFE">카페</option>
+                  <option value="NATURE">자연</option><option value="CULTURE">문화</option><option value="SHOPPING">쇼핑</option><option value="NIGHTVIEW">야경</option>
+                </select></label>
+                <label>머무는 시간 (분)<input id="stay" type="number" min="15" max="480" value="60" required></label>
+              </div>
+              <label class="choice"><input id="indoor" type="checkbox">실내 장소</label>
+              <div class="inline"><input id="placeCoords" aria-label="장소 좌표 또는 지도 URL" placeholder="위도, 경도 또는 Google 지도 URL"><button type="button" class="outline" id="usePlaceCoords">핀 이동</button></div>
+              <div id="placeMap" class="map" aria-label="추가할 장소 지도"></div>
+              <p class="hint" id="placeNote">지도에서 장소를 누르거나 좌표를 입력하세요. 영업시간은 별도로 확인해 주세요.</p>
+              <div class="pair">
+                <label>위도<input id="placeLat" type="number" step="any" min="-90" max="90" required></label>
+                <label>경도<input id="placeLon" type="number" step="any" min="-180" max="180" required></label>
+              </div>
+              <button class="primary">꼭 갈 곳에 추가</button>
+            </form>
+          </details>
+        </div>
+      </div>
+      <aside id="selection"><div id="picked" class="panel"></div></aside>
+      <div id="saveFeedback" role="status" hidden></div>
+      <div id="phoneActions"><button class="outline" id="jumpSchedule" data-jump="selection" hidden>일정표</button><button class="primary" id="phoneGenerate">일정 만들기</button></div>
+    </div>
+  </section>
+  <section id="itinerary" aria-labelledby="planTitle" hidden>
+    <div class="heading">
+      <div><h1 tabindex="-1" id="planTitle">여행 일정</h1><p id="tripInfo"></p></div><div id="planActions" class="actions"></div>
+    </div>
+    <div id="planNotice"></div>
+    <nav id="tabs" aria-label="일정 보기"></nav>
+    <div id="panel"></div>
+  </section>
+</main>
+<footer class="wrap"><span id="dataset"></span><span>이동 시간과 국내 요금은 추정치예요.</span>
+  <span>검색 출처 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> · <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a> · Photon © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap 기여자</a></span></footer>
+<dialog id="guide" aria-labelledby="guideHeading">
+  <h2 id="guideHeading">PlanPick 사용법</h2>
+  <ol><li>국내 또는 해외 도시를 고르고, 현지 도착·출발 시각과 숙소를 입력하세요.</li>
+    <li>꼭 갈 곳을 검색하거나 링크와 글에서 골라요. 후보의 위치와 팁을 확인하세요. 직접 짜기에서는 날짜를 고른 다음 후보를 넣고 순서나 시간을 바꿀 수 있어요.</li>
+    <li>날짜별 동선을 확인하고 확정하면 일정표를 저장하거나 다음 장소를 안내받을 수 있어요.</li></ol>
+  <p>같은 탭에서 새로고침하면 여행을 다시 열어요. 서버가 종료되면 예약과 일정이 사라지니 확정 후 내려받으세요.</p>
+  <p id="mode"></p>
+  <h3>지도와 장소 검색 설정</h3>
+  <p class="hint" id="providerStatus" role="status">연결 설정을 확인하고 있어요.</p>
+  <p class="hint">검색 결과마다 실제 출처가 표시돼요. 키가 없거나 검색 서비스가 응답하지 않으면 공개 자료로 검색해요.</p><form method="dialog"><button class="primary">닫기</button></form>
+</dialog>
+<dialog id="imageDialog" aria-labelledby="imageTitle">
+  <div class="spread">
+    <h2 id="imageTitle">일정과 지도 이미지</h2>
+    <button id="closeImage" class="plain" type="button">닫기</button>
+  </div>
+  <p class="hint" id="captureGuide"></p>
+  <div id="imagePreview"></div>
+  <p class="hint" role="status" id="captureStatus"></p>
+  <div class="actions">
+    <button type="button" class="primary" id="saveMapPng">화면 지도 포함 PNG</button>
+    <button type="button" class="outline" id="saveSketchPng">동선 약도 포함 PNG</button>
+    <button type="button" class="outline" id="saveDaysZip">모든 날짜 약도 ZIP</button>
+  </div>
+  <p class="hint">약도에는 숙소와 방문지의 위치, 방문 순서를 표시해요. ZIP에는 날짜별 PNG가 한 장씩 들어가요.</p>
+</dialog>
+<dialog id="addressDialog" aria-label="카카오 주소 검색">
+  <form method="dialog" class="spread"><h2>국내 주소 찾기</h2><button class="plain">닫기</button></form>
+  <div id="addressFrame"></div>
+</dialog>
+<div id="wait" hidden role="status"></div>
 </body>
 </html>

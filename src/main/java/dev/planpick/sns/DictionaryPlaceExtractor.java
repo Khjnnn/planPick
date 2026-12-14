@@ -28,6 +28,9 @@ public class DictionaryPlaceExtractor implements PlaceExtractor {
 
     @Override
     public ExtractedPlaces extract(SourceText source, String city) {
+        if (!(places instanceof dev.planpick.place.SamplePlaceProvider) || places.cityCenter(city).isEmpty()) {
+            return new ExtractedPlaces();
+        }
         String text = NameMatcher.normalize(source.text() + " " + source.title());
         Map<String, Place> found = new LinkedHashMap<>();
         for (PlaceCategory c : PlaceCategory.values()) {

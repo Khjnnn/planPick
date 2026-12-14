@@ -5,11 +5,13 @@ import dev.planpick.domain.Place;
 import dev.planpick.domain.PlaceCategory;
 import dev.planpick.domain.WeatherDay;
 import dev.planpick.place.PlaceQuery;
+import dev.planpick.place.PlaceSourceException;
 import dev.planpick.route.Distance;
 import dev.planpick.route.RouteOptimizer;
 import dev.planpick.route.TravelEstimator;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
@@ -18,19 +20,13 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
-/**
- * Claude 없이 규칙만으로 일정을 짜는 기본 플래너.
- * 키가 없을 때 데모가 돌게 하고, 평가에서 에이전트와 비교하는 기준선(baseline) 역할을 한다.
- */
+/** 교통편 시각과 숙소 왕복을 지키는 범위에서 고른 장소를 먼저 배치하고 식사와 주변 명소를 추가한다. */
 @Component
 public class BaselinePlanner {
 
-    private static final LocalTime LUNCH_AT = LocalTime.of(11, 30);
-    private static final LocalTime DINNER_AT = LocalTime.of(18, 0);
-    private static final int MEAL_MINUTES = 70;
+    private static final int MAX_DETOUR_MINUTES = 60;
 
     private final RouteOptimizer optimizer;
     private final TravelEstimator estimator;
@@ -44,214 +40,301 @@ public class BaselinePlanner {
 
     public AgentRunResult plan(PlanningContext ctx) {
         List<LocalDate> dates = ctx.dates().stream().filter(ctx::usable).toList();
-        Set<String> used = new HashSet<>();
-        Map<LocalDate, List<Place>> mustByDay = assignSelected(ctx, dates);
-        List<Place> sights = pool(ctx, false);
-        List<Place> foods = pool(ctx, true);
-
+        Map<LocalDate, Schedule> routes = assignSelected(ctx, dates);
         List<ItineraryDraft.DayPlan> days = new ArrayList<>();
-        for (LocalDate date : dates) {
-            WeatherDay weather = ctx.weather().get(date);
-            boolean rainy = weather != null && weather.rainy();
-            List<Place> must = mustByDay.getOrDefault(date, List.of());
-            must.forEach(p -> used.add(p.id()));
-            List<Place> mustFood = new ArrayList<>(must.stream().filter(p -> p.category() == PlaceCategory.FOOD).toList());
-            List<Place> daySights = new ArrayList<>(must.stream().filter(p -> p.category() != PlaceCategory.FOOD).toList());
-
-            GeoPoint anchor = daySights.isEmpty()
-                    ? (ctx.constraints().hasLodging() ? ctx.constraints().lodging() : center(ctx, sights))
-                    : centroid(daySights);
-            int target = Math.max(1, ctx.trip().pace().maxStopsPerDay() - 2);
-            sights.stream()
-                    .filter(p -> !used.contains(p.id()) && !p.closedDays().contains(date.getDayOfWeek()))
-                    .filter(p -> !rainy || p.indoor())
-                    .sorted(Comparator.comparingDouble(p -> Distance.km(anchor, p.point())))
-                    .limit(Math.max(0, target - daySights.size()))
-                    .forEach(p -> {
-                        daySights.add(p);
-                        used.add(p.id());
-                    });
-
-            List<ItineraryDraft.Stop> stops = schedule(ctx, date, daySights, mustFood, foods, used);
-            String theme = daySights.isEmpty() ? "자유 일정" : daySights.get(0).name() + " 주변";
-            days.add(new ItineraryDraft.DayPlan(date.toString(), theme, stops));
+        if (!dates.isEmpty()) {
+            Set<String> reserved = new HashSet<>(ctx.mustInclude());
+            Pool pool;
+            try {
+                pool = pool(ctx);
+            } catch (PlaceSourceException e) {
+                if (ctx.mustInclude().isEmpty()) {
+                    throw e;
+                }
+                // 자동 추천이 중단돼도 이미 위치를 확인한 필수 방문지로 계산할 수 있다.
+                pool = new Pool(List.of(), Set.of());
+            }
+            for (Schedule route : routes.values()) {
+                Schedule day = fill(ctx, route, pool, reserved, dates.size() - days.size());
+                String theme = day.visits().isEmpty() ? "이동 · 자유 일정" : day.visits().getFirst().place().name() + " 주변";
+                days.add(new ItineraryDraft.DayPlan(day.date().toString(), theme, day.stops()));
+            }
         }
-        ItineraryDraft draft = new ItineraryDraft("규칙 기반 기본 플래너가 만든 일정입니다.", days);
+        ItineraryDraft draft = new ItineraryDraft("선택한 장소와 여행 가능 시간을 기준으로 구성했어요.", days);
         ValidationReport report = validator.validate(draft, ctx);
         return new AgentRunResult(report.ok() ? AgentRunResult.Status.SUCCEEDED : AgentRunResult.Status.NEEDS_REVIEW,
                 "baseline", draft, report, 0, 0, 0, report.ok(), UsageTally.Snapshot.empty(), List.of(),
-                report.ok() ? "기본 플래너 일정이 검증을 통과했습니다." : "기본 플래너 일정에 고칠 점이 남았습니다.");
+                report.ok() ? "일정이 검증을 통과했습니다." : "일정에서 확인이 필요한 부분이 있어요.");
     }
 
-    private List<ItineraryDraft.Stop> schedule(PlanningContext ctx, LocalDate date, List<Place> sights,
-                                               List<Place> mustFood, List<Place> foods, Set<String> used) {
-        boolean hasLodging = ctx.constraints().hasLodging();
+    /** 배치 가능한 날짜가 적은 장소부터 넣는다. 숙소 동선 순서가 같아도 휴무와 영업 마감이 우선이다. */
+    private Map<LocalDate, Schedule> assignSelected(PlanningContext ctx, List<LocalDate> dates) {
+        Map<LocalDate, Schedule> routes = new LinkedHashMap<>();
+        dates.forEach(d -> routes.put(d, new Schedule(d, List.of(), List.of(), 0)));
+        if (dates.isEmpty() || ctx.mustInclude().isEmpty()) {
+            return routes;
+        }
         Map<String, GeoPoint> points = new LinkedHashMap<>();
-        if (hasLodging) {
-            points.put(TravelConstraints.LODGING_ID, ctx.constraints().lodging());
+        String base = ctx.constraints().hasLodging() ? TravelConstraints.LODGING_ID : null;
+        if (base != null) {
+            points.put(base, ctx.constraints().lodging());
         }
-        sights.forEach(p -> points.put(p.id(), p.point()));
-        List<String> order = optimizer.order(points, hasLodging ? TravelConstraints.LODGING_ID : null, null);
-        order.remove(TravelConstraints.LODGING_ID);
-
-        Map<String, Place> byId = new LinkedHashMap<>();
-        sights.forEach(p -> byId.put(p.id(), p));
-        LocalTime t = ctx.windowStart(date);
-        LocalTime end = ctx.windowEnd(date);
-        GeoPoint prev = hasLodging ? ctx.constraints().lodging() : null;
-        boolean lunch = !t.isBefore(LocalTime.of(14, 0));
-        boolean dinner = end.isBefore(LocalTime.of(19, 0));
-        List<ItineraryDraft.Stop> stops = new ArrayList<>();
-
+        Map<String, List<LocalDate>> available = new LinkedHashMap<>();
+        for (String id : ctx.mustInclude()) {
+            ctx.place(id).ifPresent(p -> {
+                List<LocalDate> fits = dates.stream()
+                        .filter(d -> schedule(ctx, d, List.of(new Visit(p, Slot.ANY))) != null).toList();
+                if (!fits.isEmpty()) {
+                    available.put(id, fits);
+                    points.put(id, p.point());
+                }
+            });
+        }
+        List<String> order = optimizer.order(points, base, base);
+        order.removeIf(id -> !available.containsKey(id));
+        order.sort(Comparator.comparingInt(id -> available.get(id).size()));
         for (String id : order) {
-            Place sight = byId.get(id);
-            if (!lunch && !t.isBefore(LUNCH_AT)) {
-                Slot s = meal(ctx, date, prev, t, end, mustFood, foods, used);
-                if (s != null) {
-                    stops.add(s.stop);
-                    t = s.end;
-                    prev = s.point;
+            Place p = ctx.place(id).orElseThrow();
+            Schedule best = null;
+            int bestCost = Integer.MAX_VALUE;
+            for (LocalDate date : available.get(id)) {
+                Schedule current = routes.get(date);
+                Schedule attempt = insert(ctx, current, new Visit(p, Slot.ANY));
+                if (attempt == null) {
+                    continue;
                 }
-                lunch = true;
-            }
-            if (!dinner && !t.isBefore(DINNER_AT)) {
-                Slot s = meal(ctx, date, prev, t, end, mustFood, foods, used);
-                if (s != null) {
-                    stops.add(s.stop);
-                    t = s.end;
-                    prev = s.point;
+                // 비가 오거나 일정이 이미 많은 날은 피하되, 필수 방문지를 빼지는 않는다.
+                int cost = attempt.travelMinutes() - current.travelMinutes() + 20 * current.visits().size();
+                if (!p.indoor() && rainy(ctx, date)) {
+                    cost += 60;
                 }
-                dinner = true;
+                if (cost < bestCost) {
+                    best = attempt;
+                    bestCost = cost;
+                }
             }
-            Slot s = fit(ctx, date, sight, prev, t, end, sight.stayMinutes(), "");
-            if (s != null) {
-                stops.add(s.stop);
-                t = s.end;
-                prev = s.point;
-            }
-        }
-        if (!lunch) {
-            Slot s = meal(ctx, date, prev, later(t, LUNCH_AT), end, mustFood, foods, used);
-            if (s != null) {
-                stops.add(s.stop);
-                t = s.end;
-                prev = s.point;
+            if (best != null) {
+                routes.put(best.date(), best);
             }
         }
-        if (!dinner) {
-            Slot s = meal(ctx, date, prev, later(t, DINNER_AT), end, mustFood, foods, used);
-            if (s != null) {
-                stops.add(s.stop);
-            }
-        }
-        return stops;
+        return routes;
     }
 
-    private Slot meal(PlanningContext ctx, LocalDate date, GeoPoint prev, LocalTime t, LocalTime end,
-                      List<Place> mustFood, List<Place> foods, Set<String> used) {
-        List<Place> options = new ArrayList<>(mustFood);
-        GeoPoint from = prev;
-        WeatherDay w = ctx.weather().get(date);
-        boolean rainy = w != null && w.rainy();
-        // 사용자가 고른 곳은 비가 와도 넣고, 자동으로 채우는 식당은 비 오는 날 실내만 고른다.
-        foods.stream().filter(p -> !used.contains(p.id()))
-                .filter(p -> !rainy || p.indoor())
-                .sorted(Comparator.comparingDouble(p -> from == null ? 0 : Distance.km(from, p.point())))
-                .forEach(options::add);
-        for (Place p : options) {
-            if (p.closedDays().contains(date.getDayOfWeek())) {
+    private Schedule fill(PlanningContext ctx, Schedule route, Pool pool, Set<String> reserved, int daysLeft) {
+        LocalDate date = route.date();
+        int limit = ctx.trip().pace().maxStopsPerDay();
+        // 작은 예시 데이터에서도 앞 며칠이 전체 식당과 명소를 소진하지 않도록 남은 날짜에 나눈다.
+        List<Place> remaining = pool.places().stream().filter(p -> !reserved.contains(p.id())).toList();
+        int foodCount = (int) remaining.stream().filter(p -> p.category() == PlaceCategory.FOOD).count();
+        int meals = Math.ceilDiv(foodCount, daysLeft);
+        int sights = Math.ceilDiv(remaining.size() - foodCount, daysLeft);
+        GeoPoint base = ctx.constraints().hasLodging() ? ctx.constraints().lodging()
+                : ctx.places().cityCenter(ctx.trip().city()).orElse(null);
+        List<Place> open = remaining.stream()
+                .filter(p -> !rainy(ctx, date) || p.indoor())
+                .filter(p -> !p.closedDays().contains(date.getDayOfWeek())).toList();
+        // 같은 거리의 장소라도 숙소 반대편이 아닌, 그날 방문할 동네 쪽을 우선한다.
+        GeoPoint center = route.visits().isEmpty()
+                ? open.stream().filter(p -> p.category() != PlaceCategory.FOOD).min(pool.nearest(base))
+                        .map(Place::point).orElse(base)
+                : route.visits().getFirst().place().point();
+        List<Place> nearby = open.stream().sorted(pool.nearest(center)).toList();
+
+        // 고른 식당은 식사 때, 야경은 저녁에 맞춰 본다. 안 되면 필수 장소를 모두 담은 원래 시간을 유지한다.
+        for (Visit visit : route.visits()) {
+            if (visit.place().category() == PlaceCategory.FOOD) {
+                route = prefer(ctx, route, visit, List.of(Slot.LUNCH, Slot.DINNER));
+            } else if (visit.place().category() == PlaceCategory.NIGHTVIEW) {
+                route = prefer(ctx, route, visit, List.of(Slot.EVENING));
+            }
+        }
+        for (Slot meal : List.of(Slot.LUNCH, Slot.DINNER)) {
+            if (meals == 0 || route.visits().size() >= limit || route.hasMeal(meal)) {
                 continue;
             }
-            Slot s = fit(ctx, date, p, prev, t, end, MEAL_MINUTES, "식사");
-            if (s != null) {
-                used.add(p.id());
-                mustFood.remove(p);
-                return s;
+            for (Place p : nearby) {
+                if (p.category() == PlaceCategory.FOOD && !reserved.contains(p.id())) {
+                    Schedule candidate = insertNearby(ctx, route, new Visit(p, meal));
+                    if (candidate != null) {
+                        reserved.add(p.id());
+                        route = candidate;
+                        meals--;
+                        break;
+                    }
+                }
             }
         }
-        return null;
-    }
-
-    private Slot fit(PlanningContext ctx, LocalDate date, Place p, GeoPoint prev, LocalTime t, LocalTime end,
-                     int minutes, String note) {
-        int travel = prev == null ? 0 : estimator.estimate("prev", prev, p.id(), p.point(),
-                ItineraryValidator.scenario(ctx, ctx.weather().get(date))).recommended().minutes();
-        LocalTime start = round5(t.plusMinutes(travel));
-        if (p.hasOpeningHours() && p.opens().isBefore(p.closes()) && start.isBefore(p.opens())) {
-            start = p.opens();
-        }
-        LocalTime finish = start.plusMinutes(minutes);
-        if (finish.isBefore(start) || finish.isAfter(end)) {
-            return null;
-        }
-        if (p.hasOpeningHours() && p.opens().isBefore(p.closes()) && finish.isAfter(p.closes())) {
-            return null;
-        }
-        String why = travel > 0 ? "이동 약 " + travel + "분" : "";
-        String text = (note + " " + why).trim();
-        return new Slot(new ItineraryDraft.Stop(p.id(), start.toString(), minutes, text), finish, p.point());
-    }
-
-    /** 고른 후보를 날짜에 나눈다. 경도 순으로 묶어 같은 동네가 한 날에 모이게 하고, 휴무일은 피한다. */
-    Map<LocalDate, List<Place>> assignSelected(PlanningContext ctx, List<LocalDate> dates) {
-        Map<LocalDate, List<Place>> out = new LinkedHashMap<>();
-        if (dates.isEmpty()) {
-            return out;
-        }
-        List<Place> selected = ctx.mustInclude().stream().map(ctx::place).flatMap(Optional::stream)
-                .sorted(Comparator.comparingDouble(Place::lon)).toList();
-        int perDay = (int) Math.ceil(selected.size() / (double) dates.size());
-        for (int i = 0; i < selected.size(); i++) {
-            Place p = selected.get(i);
-            int preferred = Math.min(dates.size() - 1, perDay == 0 ? 0 : i / perDay);
-            LocalDate chosen = dates.get(preferred);
-            for (int k = 0; k < dates.size() && p.closedDays().contains(chosen.getDayOfWeek()); k++) {
-                chosen = dates.get((preferred + k + 1) % dates.size());
+        for (Place p : nearby) {
+            if (sights == 0 || route.visits().size() >= limit) {
+                break;
             }
-            out.computeIfAbsent(chosen, d -> new ArrayList<>()).add(p);
+            if (p.category() == PlaceCategory.FOOD) {
+                continue;
+            }
+            Slot slot = p.category() == PlaceCategory.NIGHTVIEW ? Slot.EVENING : Slot.ANY;
+            Schedule candidate = insertNearby(ctx, route, new Visit(p, slot));
+            if (candidate != null) {
+                reserved.add(p.id());
+                route = candidate;
+                sights--;
+            }
         }
-        return out;
+        return route;
     }
 
-    private List<Place> pool(PlanningContext ctx, boolean food) {
-        List<Place> out = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
+    private Schedule prefer(PlanningContext ctx, Schedule day, Visit visit, List<Slot> options) {
+        List<Visit> others = new ArrayList<>(day.visits());
+        others.remove(visit);
+        for (Slot slot : options) {
+            if (slot != Slot.EVENING && others.stream().anyMatch(v -> v.slot() == slot)) {
+                continue;
+            }
+            Schedule candidate = insert(ctx, day.date(), others, new Visit(visit.place(), slot));
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        return day;
+    }
+
+    private Schedule insert(PlanningContext ctx, Schedule day, Visit visit) {
+        return insert(ctx, day.date(), day.visits(), visit);
+    }
+
+    /** 자동 추천 한 곳 때문에 늘어나는 이동은 하루 가능 시간의 1/6, 최대 한 시간까지로 제한한다. */
+    private Schedule insertNearby(PlanningContext ctx, Schedule day, Visit visit) {
+        Schedule candidate = insert(ctx, day, visit);
+        if (candidate == null || day.visits().isEmpty()) {
+            return candidate;
+        }
+        long window = Duration.between(ctx.windowStart(day.date()), ctx.windowEnd(day.date())).toMinutes();
+        int extra = candidate.travelMinutes() - day.travelMinutes();
+        return extra <= Math.min(MAX_DETOUR_MINUTES, window / 6) ? candidate : null;
+    }
+
+    /** 빈자리에 넣어 본 뒤, 앞뒤 방문 시간과 숙소 복귀가 전부 가능한 경로 중 이동이 가장 짧은 것을 고른다. */
+    private Schedule insert(PlanningContext ctx, LocalDate date, List<Visit> visits, Visit visit) {
+        Schedule best = null;
+        for (int i = visits.size(); i >= 0; i--) {
+            List<Visit> attempt = new ArrayList<>(visits);
+            attempt.add(i, visit);
+            Schedule candidate = schedule(ctx, date, attempt);
+            if (candidate != null && (best == null || candidate.travelMinutes() < best.travelMinutes())) {
+                best = candidate;
+            }
+        }
+        return best;
+    }
+
+    /** 자정을 넘긴 시간을 같은 날의 아침으로 잘못 계산하지 않도록 시작부터 분 단위 누적값을 쓴다. */
+    private Schedule schedule(PlanningContext ctx, LocalDate date, List<Visit> visits) {
+        GeoPoint base = ctx.constraints().lodging();
+        GeoPoint previous = base;
+        int time = (ctx.windowStart(date).toSecondOfDay() + 59) / 60;
+        int end = ctx.windowEnd(date).toSecondOfDay() / 60;
+        int total = 0;
+        var scenario = ItineraryValidator.scenario(ctx, ctx.weather().get(date));
+        List<ItineraryDraft.Stop> stops = new ArrayList<>();
+        for (int i = 0; i < visits.size(); i++) {
+            Visit visit = visits.get(i);
+            Place p = visit.place();
+            if (p.closedDays().contains(date.getDayOfWeek())) {
+                return null;
+            }
+            int travel = previous == null ? 0 : estimator.estimate("prev", previous, p.id(), p.point(), scenario)
+                    .recommended().minutes();
+            // 숙소와 떨어진 동네를 하루에 보는 것은 허용하지만 추천 장소 사이의 장거리 횡단은 피한다.
+            if (i > 0 && travel > MAX_DETOUR_MINUTES
+                    && !(ctx.mustInclude().contains(visits.get(i - 1).place().id()) && ctx.mustInclude().contains(p.id()))) {
+                return null;
+            }
+            total += travel;
+            int start = Math.max(time + travel, visit.slot().from);
+            if (p.hasOpeningHours() && !p.opens().equals(p.closes())) {
+                boolean earlyHours = p.opens().isAfter(p.closes())
+                        && start + p.stayMinutes() <= p.closes().toSecondOfDay() / 60;
+                if (!earlyHours) {
+                    start = Math.max(start, (p.opens().toSecondOfDay() + 59) / 60);
+                }
+            }
+            if (start >= visit.slot().until || p.stayMinutes() > end - start) {
+                return null;
+            }
+            time = start + p.stayMinutes();
+            LocalTime arrival = LocalTime.ofSecondOfDay(start * 60L);
+            if (!ItineraryValidator.openDuring(p, arrival, LocalTime.ofSecondOfDay(time * 60L))) {
+                return null;
+            }
+            stops.add(new ItineraryDraft.Stop(p.id(), arrival.toString(), p.stayMinutes(), visit.slot().label));
+            previous = p.point();
+        }
+        if (base != null && !visits.isEmpty()) {
+            int back = estimator.estimate(visits.getLast().place().id(), previous, TravelConstraints.LODGING_ID,
+                    base, scenario).recommended().minutes();
+            if (time + back > end) {
+                return null;
+            }
+            total += back;
+        }
+        return new Schedule(date, visits, stops, total);
+    }
+
+    private static boolean rainy(PlanningContext ctx, LocalDate date) {
+        WeatherDay weather = ctx.weather().get(date);
+        return weather != null && weather.rainy();
+    }
+
+    private static Pool pool(PlanningContext ctx) {
+        Map<String, Place> places = new LinkedHashMap<>();
         String city = ctx.trip().city();
-        List<PlaceCategory> cats = food ? List.of(PlaceCategory.FOOD)
-                : List.of(PlaceCategory.ATTRACTION, PlaceCategory.CULTURE, PlaceCategory.NATURE,
-                PlaceCategory.SHOPPING, PlaceCategory.CAFE, PlaceCategory.NIGHTVIEW);
-        if (!food) {
-            for (String interest : ctx.trip().interests()) {
-                ctx.places().search(new PlaceQuery(city, null, interest, false, 20)).stream()
-                        .filter(p -> p.category() != PlaceCategory.FOOD && ids.add(p.id())).forEach(out::add);
+        for (String interest : ctx.trip().interests()) {
+            ctx.places().search(new PlaceQuery(city, null, interest, false, 20)).forEach(p -> places.put(p.id(), p));
+        }
+        Set<String> preferred = Set.copyOf(places.keySet());
+        for (PlaceCategory c : PlaceCategory.values()) {
+            ctx.places().search(new PlaceQuery(city, c, "", false, 20)).forEach(p -> places.put(p.id(), p));
+        }
+        return new Pool(List.copyOf(places.values()), preferred);
+    }
+
+    private record Pool(List<Place> places, Set<String> preferred) {
+        Comparator<Place> nearest(GeoPoint point) {
+            return Comparator.<Place, Boolean>comparing(p -> !preferred.contains(p.id()))
+                    .thenComparingDouble(p -> point == null ? 0 : Distance.km(point, p.point()));
+        }
+    }
+
+    private enum Slot {
+        ANY(0, 24 * 60, ""),
+        LUNCH(11 * 60 + 30, 14 * 60, "점심"),
+        DINNER(18 * 60, 20 * 60 + 30, "저녁"),
+        EVENING(17 * 60 + 30, 24 * 60, "저녁 전망");
+
+        final int from;
+        final int until;
+        final String label;
+
+        Slot(int from, int until, String label) {
+            this.from = from;
+            this.until = until;
+            this.label = label;
+        }
+    }
+
+    private record Visit(Place place, Slot slot) {
+    }
+
+    private record Schedule(LocalDate date, List<Visit> visits, List<ItineraryDraft.Stop> stops, int travelMinutes) {
+        boolean hasMeal(Slot meal) {
+            for (int i = 0; i < visits.size(); i++) {
+                if (visits.get(i).place().category() == PlaceCategory.FOOD) {
+                    int start = LocalTime.parse(stops.get(i).startTime()).toSecondOfDay() / 60;
+                    if (start < meal.until && start + stops.get(i).durationMinutes() > meal.from) {
+                        return true;
+                    }
+                }
             }
+            return false;
         }
-        for (PlaceCategory c : cats) {
-            ctx.places().search(new PlaceQuery(city, c, "", false, 20)).stream()
-                    .filter(p -> ids.add(p.id())).forEach(out::add);
-        }
-        return out;
-    }
-
-    private GeoPoint center(PlanningContext ctx, List<Place> fallback) {
-        return ctx.places().cityCenter(ctx.trip().city())
-                .orElseGet(() -> fallback.isEmpty() ? new GeoPoint(37.5665, 126.9780) : fallback.get(0).point());
-    }
-
-    private static GeoPoint centroid(List<Place> ps) {
-        return new GeoPoint(ps.stream().mapToDouble(Place::lat).average().orElse(0),
-                ps.stream().mapToDouble(Place::lon).average().orElse(0));
-    }
-
-    private static LocalTime later(LocalTime a, LocalTime b) {
-        return a.isAfter(b) ? a : b;
-    }
-
-    private static LocalTime round5(LocalTime t) {
-        int m = t.getMinute() % 5;
-        return m == 0 ? t.withSecond(0).withNano(0) : t.plusMinutes(5 - m).withSecond(0).withNano(0);
-    }
-
-    private record Slot(ItineraryDraft.Stop stop, LocalTime end, GeoPoint point) {
     }
 }

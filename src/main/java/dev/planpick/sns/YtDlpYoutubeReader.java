@@ -11,7 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,7 +26,7 @@ public class YtDlpYoutubeReader implements YoutubeReader {
 
     static final int MAX_METADATA_BYTES = 4 * 1024 * 1024;
     static final int MAX_SUBTITLE_BYTES = 2 * 1024 * 1024;
-    private static final List<String> LANGUAGES = List.of("ko", "ko-orig", "en", "en-orig");
+    private static final List<String> FALLBACK_LANGUAGES = List.of("ko-orig", "en", "en-orig");
     private final ObjectMapper mapper;
     private final PlanPickProperties.Youtube config;
     private final ProcessStarter starter;
@@ -48,51 +50,45 @@ public class YtDlpYoutubeReader implements YoutubeReader {
         try {
             directory = Files.createTempDirectory("planpick-youtube-");
             String url = "https://www.youtube.com/watch?v=" + videoId;
-            List<String> command = List.of(config.executable(),
-                    "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist",
-                    "--skip-download", "--print", "%(.{id,title,description})j", "--no-simulate", "--no-progress",
-                    "--ignore-no-formats-error", "--encoding", "UTF-8", "--js-runtimes", "node",
-                    "--socket-timeout", "10", "--retries", "0", "--extractor-retries", "0",
-                    "--write-subs", "--write-auto-subs", "--sub-langs", String.join(",", LANGUAGES),
-                    "--sub-format", "json3", "--output", directory.resolve("video.%(ext)s").toString(),
-                    "--", url);
-            ProcessResult result = run(command, directory);
-            JsonNode info = mapper.readTree(result.output());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(config.timeoutSeconds());
+            String language = "ko";
+            ProcessResult result = run(url, language, directory, deadline);
+            String[] lines = result.output().split("\\r?\\n", 2);
+            JsonNode info = mapper.readTree(lines[0]);
             if (info == null || !info.isObject() || !videoId.equals(info.path("id").asText())
                     || info.path("title").asText().isBlank()) {
                 throw unavailable();
             }
 
-            String transcript = "";
-            String language = "";
-            for (String candidate : LANGUAGES) {
-                Path subtitle = directory.resolve("video." + candidate + ".json3");
-                if (!Files.isRegularFile(subtitle, LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                try (InputStream in = Files.newInputStream(subtitle)) {
-                    byte[] bytes = in.readNBytes(MAX_SUBTITLE_BYTES + 1);
-                    if (bytes.length <= MAX_SUBTITLE_BYTES) {
-                        transcript = transcript(mapper.readTree(bytes));
-                        if (!transcript.isBlank()) {
-                            language = candidate;
-                            break;
-                        }
+            // 여러 언어를 한꺼번에 내려받으면 불필요한 요청이 생기며 호출 제한에 걸릴 수 있다.
+            List<SourceText.Cue> cues = readCaption(directory, language);
+            if (cues.isEmpty() && result.exitCode() == 0 && lines.length == 2 && System.nanoTime() < deadline) {
+                List<String> available = List.of(lines[1].strip().split("\\s*,\\s*"));
+                for (String fallback : FALLBACK_LANGUAGES) {
+                    if (!available.contains(fallback)) {
+                        continue;
                     }
-                } catch (IOException ignored) {
-                    // 자막 하나가 잘못되어도 다른 언어 또는 제목·설명은 사용할 수 있다.
+                    try {
+                        run(url, fallback, directory, deadline);
+                        cues = readCaption(directory, fallback);
+                        language = fallback;
+                    } catch (IOException | SafeFetcher.FetchException ignored) {
+                        // 추가 요청 실패 시에도 첫 요청으로 얻은 제목, 설명과 챕터를 보존한다.
+                    }
+                    break;
                 }
             }
-            String note = transcript.isBlank()
+            String note = cues.isEmpty()
                     ? "자막을 읽지 못해 제목과 설명을 사용합니다. 자막이나 메모를 붙여넣을 수 있어요."
                     : (language.startsWith("ko") ? "한국어" : "영어") + " 자막을 읽었습니다.";
-            if (result.exitCode() != 0 && !transcript.isBlank()) {
+            if (result.exitCode() != 0 && !cues.isEmpty()) {
                 note += " 일부 자료를 읽지 못했지만 받은 내용으로 진행합니다.";
             }
+            String description = info.path("description").asText("");
             String text = "[영상 제목]\n" + info.path("title").asText()
-                    + "\n\n[설명]\n" + info.path("description").asText("")
-                    + (transcript.isBlank() ? "" : "\n\n[자막]\n" + transcript);
-            return new SourceText(url, "youtube", info.path("title").asText(), text, note);
+                    + "\n\n[설명]\n" + description + chapters(info.path("chapters"), description)
+                    + (cues.isEmpty() ? "" : "\n\n[자막]\n" + captionText(cues));
+            return new SourceText(url, "youtube", info.path("title").asText(), text, note, cues);
         } catch (IOException e) {
             throw unavailable();
         } finally {
@@ -100,13 +96,54 @@ public class YtDlpYoutubeReader implements YoutubeReader {
         }
     }
 
-    private ProcessResult run(List<String> command, Path directory) throws IOException {
+    private List<SourceText.Cue> readCaption(Path directory, String language) {
+        Path subtitle = directory.resolve("video." + language + ".json3");
+        if (!Files.isRegularFile(subtitle, LinkOption.NOFOLLOW_LINKS)) {
+            return List.of();
+        }
+        try (InputStream in = Files.newInputStream(subtitle)) {
+            byte[] bytes = in.readNBytes(MAX_SUBTITLE_BYTES + 1);
+            return bytes.length <= MAX_SUBTITLE_BYTES ? captions(mapper.readTree(bytes)) : List.of();
+        } catch (IOException ignored) {
+            return List.of();
+        }
+    }
+
+    private static String chapters(JsonNode chapters, String description) {
+        StringBuilder text = new StringBuilder();
+        for (JsonNode chapter : chapters) {
+            String title = chapter.path("title").asText("").strip();
+            int start = chapter.path("start_time").asInt(-1);
+            if (title.isEmpty() || start < 0 || description.contains(title)) {
+                continue;
+            }
+            if (text.isEmpty()) {
+                text.append("\n\n[챕터]");
+            }
+            text.append(String.format(Locale.ROOT, "\n%02d:%02d %s", start / 60, start % 60, title));
+            if (text.length() >= SourceText.MAX_CHARS) {
+                break;
+            }
+        }
+        return text.toString();
+    }
+
+    private ProcessResult run(String url, String language, Path directory, long deadline) throws IOException {
+        List<String> command = List.of(config.executable(),
+                "--ignore-config", "--no-plugin-dirs", "--no-cache-dir", "--no-playlist",
+                "--skip-download", "--print", "%(.{id,title,description,chapters})j",
+                "--print", "%(subtitles)l,%(automatic_captions)l", "--no-simulate", "--no-progress",
+                "--ignore-no-formats-error", "--encoding", "UTF-8", "--js-runtimes", "node",
+                "--socket-timeout", "10", "--retries", "0", "--extractor-retries", "0",
+                "--write-subs", "--write-auto-subs", "--sub-langs", language,
+                "--sub-format", "json3", "--output", directory.resolve("video.%(ext)s").toString(),
+                "--", url);
         Process process = starter.start(command, directory);
         ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor();
         Future<Captured> output = readers.submit(() -> capture(process.getInputStream(), MAX_METADATA_BYTES));
         Future<Captured> errors = readers.submit(() -> capture(process.getErrorStream(), 64 * 1024));
         try {
-            if (!process.waitFor(config.timeoutSeconds(), TimeUnit.SECONDS)) {
+            if (!process.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
                 throw new SafeFetcher.FetchException("유튜브 자료를 읽는 시간이 초과됐습니다. 자막이나 메모를 붙여넣어 주세요.");
             }
             Captured captured = output.get(2, TimeUnit.SECONDS);
@@ -134,12 +171,21 @@ public class YtDlpYoutubeReader implements YoutubeReader {
         }
     }
 
-    /** JSON3의 줄바꿈·연속 중복을 정리하고 모델 입력 길이를 제한한다. */
     static String transcript(JsonNode json) {
+        return captionText(captions(json));
+    }
+
+    private static String captionText(List<SourceText.Cue> cues) {
+        return String.join("\n", cues.stream().map(SourceText.Cue::text).toList());
+    }
+
+    /** JSON3의 줄바꿈·연속 중복을 정리하고 모델 입력 길이를 제한한다. */
+    static List<SourceText.Cue> captions(JsonNode json) {
         if (json == null) {
-            return "";
+            return List.of();
         }
-        StringBuilder text = new StringBuilder();
+        List<SourceText.Cue> cues = new ArrayList<>();
+        int length = 0;
         String previous = "";
         for (JsonNode event : json.path("events")) {
             StringBuilder line = new StringBuilder();
@@ -147,19 +193,19 @@ public class YtDlpYoutubeReader implements YoutubeReader {
                 line.append(segment.path("utf8").asText(""));
             }
             String value = line.toString().replaceAll("\\s+", " ").trim();
-            if (!value.isBlank() && !value.equals(previous)) {
-                if (!text.isEmpty()) {
-                    text.append('\n');
-                }
-                int remaining = SourceText.MAX_CHARS - text.length();
-                text.append(value, 0, Math.min(value.length(), remaining));
-                previous = value;
+            if (value.isEmpty() || value.equals(previous)) {
+                continue;
             }
-            if (text.length() >= SourceText.MAX_CHARS) {
+            if (length + value.length() > SourceText.MAX_CHARS) {
                 break;
             }
+            long start = event.path("tStartMs").asLong(-1);
+            int second = start >= 0 && start / 1000 <= Integer.MAX_VALUE ? (int) (start / 1000) : -1;
+            cues.add(new SourceText.Cue(second, value));
+            previous = value;
+            length += value.length() + 1;
         }
-        return text.toString();
+        return List.copyOf(cues);
     }
 
     private static Captured capture(InputStream in, int limit) throws IOException {

@@ -1,0 +1,155 @@
+/* 장소 목록과 날짜별 편집기 */
+#places .heading{margin-bottom:16px}
+.planBar,.planModes,#editDays,#planTools,.tag,.cardLinks,.typeRow,.stay,.draftTitle,.editorTools,#filters,.cardBottom{display:flex;align-items:center;gap:8px}
+.planBar{position:sticky;top:0;z-index:12;background:#f4f7fc;justify-content:space-between;padding:10px 0 14px}
+.planModes{background:#e5ebf5;border-radius:12px;padding:4px;gap:4px;flex-shrink:0}
+.planModes button{min-height:40px;padding:0 18px;color:#435777}
+.planModes [aria-pressed=true]{box-shadow:0 1px 5px #12234022;background:white;color:var(--blue);border-radius:9px}
+.planWorkspace{grid-template-columns:minmax(0,1.48fr) minmax(360px,1fr);gap:22px}
+#editDays{overflow-x:auto;scrollbar-width:thin;min-width:0;padding-block:2px}
+#editDays button{flex-shrink:0;background:white;min-height:42px;padding-inline:11px;font-size:13px;border:1px solid var(--line)}
+#editDays button[aria-pressed=true]{color:white;background:var(--blue);border-color:var(--blue)}
+#editDays span{font-size:12px;background:#e8effa;padding:1px 6px;border-radius:6px;color:#2a599f}
+#editDays [aria-pressed=true] span{background:#ffffff30;color:white}
+#selection{top:80px;max-height:calc(100dvh - 100px);overflow:auto;scrollbar-width:thin}
+#selection,#sourceBox,#searchBox,#candidateBoard,#custom,.candidate{scroll-margin-top:84px}
+.library>.panel,#selection .panel{padding:22px 24px}
+#sourceBox .plain,#searchBox .plain{font-size:13px;color:var(--blue);padding:0;min-height:32px}
+.sourceFields,.timePair{display:grid;grid-template-columns:1.2fr 1fr;gap:12px;min-width:0}
+.sourceFields label,.timePair label{min-width:0}
+.sourceFields textarea{font-size:14px}
+#sourceForm .hint{font-size:12px;line-height:1.5;max-width:340px}
+#extract{background:#edf4ff;color:#184fca;border-color:#ccdfff;flex-shrink:0}
+#sources>p{font-size:13px;background:#f6f8fc;padding:9px 12px;border-radius:8px}
+#sources strong{color:#30466b}
+.resultsHeading select{max-width:53%;width:auto;font-size:14px;min-height:38px;padding:5px 10px}
+#filters{flex-wrap:wrap;gap:6px;margin-top:13px}
+#filters button{font-size:13px;min-height:34px;border:1px solid var(--line);border-radius:18px;gap:5px;padding:0 11px;color:#455772}
+#filters button[aria-pressed=true]{color:var(--blue);border-color:var(--blue);box-shadow:none}
+.tag{display:inline-flex;vertical-align:middle;gap:4px;padding:4px 7px;color:#1c51bb;background:#edf3ff;font-size:12px;border-radius:6px;font-weight:700;line-height:1.25}
+.tag.FOOD{background:#fff0e4;color:#a7440f}
+.tag.NATURE{background:#e4f6ef;color:#13734e}
+.tag.CAFE{background:#f7efe7;color:#7c492a}
+.tag.CULTURE,.tag.HOTEL{background:#f2eaff;color:#6e44ad}
+.tag.NIGHTVIEW{background:#eaeaff;color:#484a99}
+.tag.SHOPPING{background:#ffebf0;color:#a5336e}
+#filters .tag,#results .tag{background:transparent;padding:0}
+#filters .tag{color:inherit;font-size:13px}
+#results .tag{font-size:0;gap:0}
+#results button{font-size:13px;min-height:39px;gap:6px}
+#lookupStatus{padding-bottom:12px}
+.candidate{border-bottom:none;border-top:1px solid var(--line);padding:18px 0;font-size:14px;font-weight:400}
+.candidate:last-child{padding-bottom:0}
+.candidate h3{margin-top:7px;font-size:18px;letter-spacing:-.035em}
+.candidate.included h3{color:#1a51bc}
+.candidate .distance{font-size:13px;color:#475e7f;font-variant-numeric:tabular-nums}
+.candidate .caution{color:#8b5100;font-size:12px;font-weight:650}
+.candidate p,.visitInfo p{margin-top:6px;line-height:1.6}
+.candidate .address{display:flex;align-items:baseline;gap:4px;font-size:13px}
+.candidate .address svg{align-self:flex-start;margin-top:3px}
+.candidate .feature,.visitInfo .feature{color:var(--ink);font-size:15px}
+.tip{display:flex;align-items:baseline;gap:8px;color:#425779}
+.tip b{font:750 11px Arial;color:#06634c;background:#dbf4eb;border-radius:4px;padding:3px 5px}
+.cardBottom{justify-content:space-between;margin-top:12px}
+.cardBottom button{min-height:38px;font-size:13px;flex-shrink:0}
+button.addStop{background:#edf4ff;color:var(--blue)}
+button.added,button.addStop:hover{background:var(--blue);color:white}
+.cardLinks{flex-wrap:wrap;column-gap:13px;row-gap:4px}
+.cardLinks a,.cardLinks button.link,.visitInfo a{margin:0;font-size:13px;color:#425979;text-decoration:underline;text-underline-offset:3px;font-weight:500;min-height:0;padding:0}
+.sourceCredit{margin-top:6px;overflow-wrap:anywhere}
+.sourceCredit,.sourceCredit a,.visitInfo .sourceCredit a{color:var(--muted);font-size:12px}
+.areaTitle{margin:12px 0 0;padding:9px 12px;background:#f0f5ff;color:#1d51bc;border-radius:8px 8px 0 0;font-size:14px}
+#picked .tag{margin-right:4px}
+#picked .spread{min-height:36px}
+#picked .spread h2{margin-top:0;border:0;padding-top:0}
+#picked .editorDate{margin:2px 0 16px;font-size:13px}
+.stay{padding:10px 13px;background:#f1f5fc;font-size:13px;font-weight:700;color:#2c4c7b;border-radius:8px}
+.editorStops ol{list-style:none;margin-left:12px;border-left:2px dotted #b6c6df;min-height:0}
+.draftTitle{gap:3px;margin-left:-14px}
+.draftTitle div{flex:1;font-size:14px;min-width:0}
+.draftTitle div div{color:#566d8e;font-size:13px}
+.draftTitle button.plain{min-width:31px;min-height:36px;padding:0 6px;font-size:19px}
+.draftTitle .number{height:26px;width:26px;margin-right:5px;font-size:12px}
+.changeStop{margin-left:20px}
+.changeStop summary{font-size:12px;min-height:30px;color:#365b97;justify-content:flex-start;display:inline-flex}
+.changeStop summary:after{margin:0;align-self:center}
+.timing{padding:10px 0;border-bottom:1px solid var(--line)}
+.timing select,.timing input{font-size:14px;padding:6px 7px;min-height:40px}
+#picked .timing .outline{width:auto;margin:0;padding:4px 12px;min-height:36px}
+.timePair{gap:8px;margin:8px 0 12px;grid-template-columns:minmax(118px,1.25fr) minmax(70px,1fr)}
+.hop{display:block;padding:9px 20px;color:#5a708b;font-size:12px}
+.editorStops>.hop{border-left:2px dotted #b6c6df;margin-left:12px}
+#picked .draftEmpty{margin:0 12px;padding:20px;border-left:2px dotted #b6c6df}
+.editorTools{gap:8px;flex-wrap:wrap;justify-content:center;margin-top:14px}
+#picked .editorTools .outline{background:#f8faff;border:1px dashed #9cb6e8;color:#2355ad;margin:0}
+#picked .editorTools .link,#picked [data-act=clear]{font-size:13px}
+#picked [data-act=clear]{width:100%;margin-top:6px}
+#editTimeline{margin-top:16px;width:100%;color:var(--blue)}
+.visitInfo summary{display:inline-flex;min-height:32px;font-size:13px;color:#2557b7}
+.visitInfo[open]{padding:6px 12px;background:#f7faff;border-radius:10px;margin:5px 0}
+@media(max-width:1000px){
+ .planWorkspace{gap:15px}
+ .library>.panel,#selection .panel{padding:18px 16px}
+}
+@media(max-width:860px){
+ .planWorkspace{grid-template-columns:minmax(0,1fr)}
+ #selection{position:static;max-height:none;overflow:visible}
+ .manual-mode .planBar{flex-wrap:wrap;padding-bottom:8px;gap:4px}
+ .manual-mode #editDays{width:100%}
+ .manual-mode :is(#selection,#sourceBox,#searchBox,#candidateBoard,#custom,.candidate){scroll-margin-top:125px}
+ #phoneActions{gap:9px}
+ #phoneActions button{padding-inline:10px;font-size:14px}
+ #jumpSchedule{flex:0 0 37%}
+ #phoneGenerate{min-width:0}
+ .planModes{width:100%}
+ .planModes button{flex:1;padding-inline:6px}
+ #planTools{display:none}
+ #editDays button{min-height:36px}
+}
+@media(max-width:570px){
+ .sourceFields{grid-template-columns:minmax(0,1fr);gap:0}
+ #sourceForm label{margin-top:8px}
+ #sourceBox h2,#searchBox h2{font-size:17px}
+ #sources p{overflow-wrap:anywhere}
+ #extract{padding-inline:10px}
+ .cardBottom{flex-wrap:wrap}
+ .cardLinks{gap:9px}
+ #filters button{padding-inline:9px}
+}
+
+.branches{margin-top:8px}
+.branches summary{display:inline-flex;min-height:36px;color:#2557b7;font-size:13px}
+.branches>div{display:flex;align-items:center;gap:6px;background:#f5f8fd;border-radius:10px;margin-top:6px;padding:4px 12px 4px 4px}
+.branches button{flex:1;min-width:0;display:block;text-align:left;padding:10px;line-height:1.55;font-size:13px;font-weight:400}
+.branches button strong{display:block;color:#2557b7;margin-top:4px}
+.branches a{font-size:13px;flex:none}
+.summary .visitInfo{font-size:13px;font-weight:400;white-space:normal;overflow-wrap:anywhere}
+
+.review,.candidate .caution{display:inline-flex;align-items:center;background:#fff3d9;color:#865100;font-size:12px;font-weight:700;line-height:1.4;border-radius:6px;padding:3px 7px}
+.review{margin:3px 0 3px 6px;vertical-align:middle}
+button.review{min-height:30px;padding:4px 8px}
+.mapResult.recommended{border-radius:9px;background:#f2f6ff}
+.mapResult .quickPlace{color:var(--ink);line-height:1.45;overflow-wrap:anywhere}
+.quickPlace small{color:#536a89}
+.quickPlace b{display:block;margin-top:5px;color:#2057de;font-size:13px}
+.mapResult>div{flex:none;display:flex;flex-direction:column;align-items:center}
+.mapResult .mapAdjust{font-size:13px;padding:6px}
+#manualForm #resolveMatches button{margin:2px 0}
+#resolveMatches button[aria-pressed=true]::before{content:"✓ ";color:var(--blue)}
+#saveFeedback{position:fixed;bottom:26px;left:50%;max-width:92%;width:max-content;z-index:1950;background:#132747;color:white;padding:12px 18px;border-radius:12px;transform:translateX(-50%);text-align:center;pointer-events:none;font-size:14px;box-shadow:0 4px 18px #0c1d3918}
+#results button{flex-wrap:wrap;padding-block:7px}
+#results button .tag{flex:none}
+@media(max-width:860px){
+  #saveFeedback{bottom:calc(90px + env(safe-area-inset-bottom))}
+  .quickPlace .review{display:table;margin-left:0}
+  .cardBottom{flex-wrap:wrap}
+  .cardLinks{flex-wrap:wrap}
+}
+#quickConfirm{width:100%;color:var(--blue);background:var(--light)}
+#placeAccuracy:empty{display:none}
+#stay:disabled{color:var(--muted);background:#f3f6fb}
+button.caution{min-height:30px}
+
+.localName,.localAddress{font-size:13px;color:#475e7f;overflow-wrap:anywhere}
+.candidate .address{overflow-wrap:anywhere}
+.candidate .address svg{flex:none}

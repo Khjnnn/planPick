@@ -26,6 +26,17 @@ public class ApiErrors {
         return body(HttpStatus.BAD_REQUEST, e.getMessage());
     }
 
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class,
+            java.time.DateTimeException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    public ResponseEntity<Map<String, String>> malformed() {
+        return body(HttpStatus.BAD_REQUEST, "입력한 날짜, 시각과 선택 항목을 확인해 주세요.");
+    }
+
+    @ExceptionHandler(dev.planpick.place.PlaceSourceException.class)
+    public ResponseEntity<Map<String, String>> places(dev.planpick.place.PlaceSourceException e) {
+        return body(HttpStatus.BAD_GATEWAY, e.getMessage());
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
         return body(HttpStatus.CONFLICT, e.getMessage());

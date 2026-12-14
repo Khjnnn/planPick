@@ -1,0 +1,23 @@
+.dayImageBar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:16px}
+.dayImageBar nav{margin:0}
+.dayImageBar .outline{color:var(--blue)}
+#panel>.saveActions{margin-bottom:8px}
+.exportHint{margin:0 0 20px}
+#imageDialog{width:min(880px,96vw);max-height:94dvh;padding:22px 24px}
+#imageDialog h2{margin:0}
+#imageDialog :is(.spread,.actions) button{width:auto;margin:0}
+#imagePreview .mapCanvas button{margin:0}
+#imagePreview .mapCanvas .mapStop{width:31px}
+#imageDialog .actions button{min-height:46px;flex:auto}
+#imageDialog .hint{margin:10px 0 0}
+#imagePreview .map{height:clamp(165px,min(42vh,48vw),410px);border-radius:0;margin:14px 0 0}
+#captureStatus{color:#1949bc;margin:12px 0}
+#captureStatus:empty{margin:16px 0 0}
+#captureStatus.error{color:#a03821}
+@media(max-width:620px){
+  .dayImageBar button#saveDayImage,#imageDialog .actions button,#saveSummaryPng{flex:1 0 100%}
+  #imageDialog{padding:16px}
+  #imageDialog h2{font-size:18px}
+  #imageDialog .hint{font-size:13px}
+}
+@media print{.dayImageBar,.exportHint,#imageDialog{display:none!important}}

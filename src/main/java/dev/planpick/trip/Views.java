@@ -1,8 +1,11 @@
 package dev.planpick.trip;
 
+import dev.planpick.agent.ManualPlanner;
 import dev.planpick.agent.ValidationReport;
+import dev.planpick.geo.GeoSearchService;
 import dev.planpick.agent.UsageTally;
 import dev.planpick.booking.Booking;
+import dev.planpick.booking.TransportType;
 import dev.planpick.domain.TripRequest;
 import dev.planpick.domain.WeatherDay;
 import dev.planpick.factcheck.FactCheckResult;
@@ -22,8 +25,15 @@ public final class Views {
                            List<Candidate> candidates, List<SourceLog> sources, List<Booking> bookings,
                            LodgingView lodging, ConstraintView constraints, List<WeatherDay> weather,
                            PlanView plan, Map<String, FactCheckResult> factChecks,
-                           List<Suggestion> suggestions, String confirmedAt) {
+                           List<Suggestion> suggestions, String confirmedAt, Destination destination, boolean hasCatalog,
+                           Map<String, Lookup> locations, ManualDraft manual, List<Window> windows) {
     }
+
+    public record Lookup(String status, List<GeoSearchService.Location> matches) {}
+
+    public record Window(int dayNo, String date, String start, String end) {}
+
+    public record ManualDraft(List<ManualPlanner.Entry> entries, PlanView plan) {}
 
     public record SourceLog(String url, String platform, String title, String extractor, int found, String note,
                             String error) {
@@ -32,7 +42,8 @@ public final class Views {
     public record LodgingView(String name, double lat, double lon) {
     }
 
-    public record ConstraintView(String arrival, String departure, String firstDayStart, String lastDayEnd) {
+    public record ConstraintView(String arrival, String departure, String firstDayStart, String lastDayEnd,
+                                 TransportType arrivalMode, TransportType departureMode) {
     }
 
     public record PlanView(String engine, String status, String message, String summary, List<DayView> days,
@@ -41,7 +52,7 @@ public final class Views {
     }
 
     public record DayView(int dayNo, String date, String weekday, String theme, WeatherDay weather,
-                          List<StopView> stops) {
+                          List<StopView> stops, LegView fromLodging, LegView toLodging, String windowStart, String windowEnd) {
     }
 
     public record StopView(int order, String placeId, String name, String category, double lat, double lon,
@@ -58,14 +69,14 @@ public final class Views {
     }
 
     public record SummaryRow(String time, String place, String category, int stayMinutes, String moveToNext,
-                             String note, String check) {
+                             String note, String check, String placeId, String visitDetails) {
     }
 
     public record SummaryDay(int dayNo, String date, String weekday, String theme, String weather,
                              List<SummaryRow> rows, int walkMinutes, int transitFareWon, int taxiFareWon) {
     }
 
-    public record Summary(String tripId, String city, String confirmedAt, List<SummaryDay> days) {
+    public record Summary(String tripId, String city, String confirmedAt, List<SummaryDay> days, ConstraintView flights, LodgingView lodging, Destination destination) {
     }
 
     public record RetimedStop(String placeId, String name, String plannedStart, String newStart, String newEnd,

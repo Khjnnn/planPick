@@ -5,6 +5,19 @@
 LLM 에게 일정을 "생성"만 시키지 않고, **도구로 조사하고 → 제출하고 → 코드 검증기가 틀린 곳을 돌려주면 → 고치는** 에이전트 루프로 만들었습니다.
 정답 여부는 모델이 아니라 결정적인 코드(`ItineraryValidator`)가 판단합니다.
 
+## 예약과 일정의 관계
+
+- `Destination`에 국가·도시 중심·시간대를 보관합니다. `BookedTrip`은 여행지 현지 날짜 수를 계산하고 `TransportType`의 도착·출발 여유 시간을 각각 적용합니다. 숙소에 짐을 둘 수 있다고 가정하고 체크인·아웃은 참고용으로 표시합니다.
+- 선택한 동네 또는 직접 지정한 위치에서 매일 출발하고 복귀합니다. 이름이 비슷한 관광지를 숙소로 간주하지 않습니다.
+- 기본 플래너는 가능한 날짜가 적은 필수 장소를 먼저 배치하고 식사와 관심사, 주변 명소를 더합니다. 이동을 과도하게 늘리는 추가 추천은 피합니다. 첫 장소를 넣은 뒤에는 추가 이동 시간이 하루 활동 시간의 1/6과 60분 중 작은 값을 넘지 않도록 합니다. 전역 최적해를 보장하지 않습니다.
+- `TripPlaces`는 직접 지정한 장소를 여행별로 분리합니다. 국내 카탈로그가 없는 도시는 지도에서 선택한 장소로 계획합니다. `StructuredPlaces`가 영상 챕터·상호·주소를 읽고, 시간이 표시된 자막은 각 챕터 구간에 배정합니다. `PlaceHighlights`가 원문에서 특징과 방문 팁을 고릅니다.
+- `CandidateLookups`는 여행 상태를 잠근 채 외부 요청을 기다리지 않습니다. 조회 도중 직접 지정하거나 숙소를 변경하면 이전 조회 결과를 폐기합니다. `CandidateLocator`는 지역·상호와 명시된 도로명·번지를 비교합니다.
+- `ManualPlanner`는 날짜별 입력 순서와 고정 시각을 보존합니다. 빈 시각만 이동과 알려진 영업시간에 맞춰 계산하며 같은 장소의 중복 배치를 막습니다. 체류 시간은 15~480분입니다. 초안은 자동 일정과 따로 보관하고 적용할 때 선택 목록을 교체합니다. 예약 변경 시 다시 계산합니다.
+- 동선 정렬은 숙소 출발부터 복귀까지 각 인접 구간 A→B에 후보 P를 넣었을 때의 직선거리 차이 d(A,P) + d(P,B) − d(A,B) 중 최솟값을 사용합니다. 자동 일정 생성 전에는 선택 목록을 기준으로 비교합니다. 이 작업으로 방문 순서가 바뀌지는 않습니다.
+- 예약·후보 선택·이동 방식 변경 시 기존 일정과 검토 결과를 비웁니다. 외부 호출 중 여행 정보가 바뀌면 이전 응답을 적용하지 않습니다. 검증을 통과해야 확정할 수 있고 확정 후에는 해제해야 수정할 수 있습니다.
+- 브라우저는 탭 세션에 여행 ID만 보관합니다. 인증과 영구 저장 기능이 없는 로컬 데모입니다.
+- 방문 완료와 건너뛰기를 구분합니다. 자정을 넘기면 날짜 차이를 표시하고 숙소에 제때 돌아올 수 없는 구간을 알려줍니다.
+
 ## 구조
 
 ```
@@ -46,8 +59,8 @@ eval/EvalRunner  같은 시나리오로 baseline vs Claude 비교
 
 ## 검증 규칙 (ItineraryValidator)
 
-오류: `CLOSED_DAY`, `OUTSIDE_OPENING_HOURS`, `OUTSIDE_DAY_WINDOW`(도착 90분 후부터, 출발 150분 전까지), `OVERLAP`, `NOT_ENOUGH_TRAVEL_TIME`(5분 여유), `MISSING_SELECTED`, `DUPLICATE_PLACE`, `UNKNOWN_PLACE` 등
-경고: `RAIN_OUTDOOR`, `NO_LUNCH`, `NO_DINNER`, `TOO_MANY_STOPS`
+오류: `CLOSED_DAY`, `OUTSIDE_OPENING_HOURS`, `OUTSIDE_DAY_WINDOW`(도착 90분 후부터, 출발 150분 전까지), `OVERLAP`, `NOT_ENOUGH_TRAVEL_TIME`, `NOT_ENOUGH_RETURN_TIME`(숙소 복귀 불가), `EMPTY_ITINERARY`, `STAY_MISMATCH`, `MISSING_SELECTED`, `DUPLICATE_PLACE`, `UNKNOWN_PLACE` 등
+경고: `RAIN_OUTDOOR`, `NO_LUNCH`, `NO_DINNER`, `TOO_MANY_STOPS`, `FREE_DAY`
 
 ## 이동 시간 추정
 

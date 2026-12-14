@@ -1,0 +1,11 @@
+.map:has(.mapCanvas){display:block}
+.mapCanvas{width:100%;height:100%;letter-spacing:normal;word-break:normal;overflow-wrap:normal}
+.mapCanvas button{min-height:0;padding:0;transition:none}
+.mapCanvas .mapDot{width:20px;height:20px;background:#164fd2;border:3px solid white;border-radius:50%;box-shadow:0 1px 5px #12366177;pointer-events:none}
+.mapCanvas .mapOverlay{position:absolute;top:0;left:0}
+.mapCanvas button.number.mapStop{min-height:31px;cursor:pointer;overflow:visible;line-height:1;font-family:inherit}
+.mapCanvas .mapStop:not(.mapOverlay){position:relative}
+.mapCanvas .mapStop span{display:none;position:absolute;bottom:34px;left:50%;transform:translateX(-50%);padding:6px 9px;border-radius:6px;background:var(--ink);color:white;font-size:12px;white-space:nowrap;line-height:1.4;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.mapCanvas .mapStop:is(:focus,:hover){z-index:2}
+.mapCanvas .mapStop:is(:focus,:hover) span{display:block}
+.mapCanvas button:enabled:is(:hover,:active):not(.mapOverlay){transform:none}

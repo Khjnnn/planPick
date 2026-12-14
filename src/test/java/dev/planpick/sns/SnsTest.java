@@ -57,6 +57,25 @@ class SnsTest {
     }
 
     @Test
+    void sameStoreNameWithTwoDifferentStreetNumbersKeepsSeparateTips() {
+        CandidateResolver resolver = new CandidateResolver(Fixtures.PLACES);
+        SourceText first = new SourceText("https://a.example/1", "BLOG", "", """
+                📍별가람식당
+                주소: 서울 중구 세종대로 10 1층
+                팁: 점심 예약
+                📍별가람식당
+                주소: 서울 중구 세종대로 12
+                팁: 주차 불가
+                """, "");
+        SourceText second = new SourceText("https://a.example/2", "BLOG", "",
+                "📍별가람식당\n주소: 서울특별시 중구 세종대로 10", "");
+        List<Candidate> list = resolver.merge(List.of(), StructuredPlaces.combine(first, new ExtractedPlaces()), first, "서울");
+        list = resolver.merge(list, StructuredPlaces.combine(second, new ExtractedPlaces()), second, "서울");
+        assertThat(list).extracting(Candidate::tip).containsExactly("점심 예약", "주차 불가");
+        assertThat(list).extracting(Candidate::mentions).containsExactly(2, 1);
+    }
+
+    @Test
     void unknownPlaceStaysUnresolved() {
         CandidateResolver resolver = new CandidateResolver(Fixtures.PLACES);
         assertThat(resolver.match("광장시장", "서울")).isPresent();

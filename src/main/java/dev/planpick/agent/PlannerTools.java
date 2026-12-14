@@ -63,7 +63,7 @@ public class PlannerTools {
                         Map.of("date", str("yyyy-MM-dd, 전체 기간이면 ALL")),
                         List.of("date")),
                 tool(OPTIMIZE_ROUTE, "하루에 갈 장소들의 이동 거리가 짧은 방문 순서와 구간별 이동 방법, 시간 추정을 돌려준다. "
-                                + "숙소가 있으면 start_place_id 에 lodging 을 넣는다.",
+                                + "숙소가 있으면 start_place_id 에 lodging 을 넣어 숙소 복귀까지 계산한다.",
                         Map.of(
                                 "place_ids", Map.of("type", "array", "items", Map.of("type", "string")),
                                 "start_place_id", str("고정 출발지 id. 없으면 빈 문자열")),
@@ -169,14 +169,18 @@ public class PlannerTools {
             return ToolOutcome.fail(json(Map.of("error", "없는 장소 id", "ids", unknown)));
         }
         String fixedStart = start.isEmpty() ? null : start;
-        List<String> order = optimizer.order(points, fixedStart, null);
+        String end = TravelConstraints.LODGING_ID.equals(fixedStart) && points.size() > 1 ? fixedStart : null;
+        List<String> order = optimizer.order(points, fixedStart, end);
         List<Map<String, Object>> legs = new ArrayList<>();
         for (int i = 0; i + 1 < order.size(); i++) {
             LegEstimate leg = estimator.estimate(order.get(i), points.get(order.get(i)),
                     order.get(i + 1), points.get(order.get(i + 1)), ctx.scenario());
-            legs.add(Map.of("from", leg.fromId(), "to", leg.toId(), "km", leg.distanceKm(),
-                    "mode", leg.recommended().mode().name(), "minutes", leg.recommended().minutes(),
-                    "fare_won", leg.recommended().fareWon()));
+            Map<String, Object> entry = new LinkedHashMap<>(Map.of("from", leg.fromId(), "to", leg.toId(),
+                    "km", leg.distanceKm(), "mode", leg.recommended().mode().name(), "minutes", leg.recommended().minutes()));
+            if (ctx.domestic()) {
+                entry.put("fare_won", leg.recommended().fareWon());
+            }
+            legs.add(entry);
         }
         return ToolOutcome.ok(json(Map.of("order", order,
                 "total_km", Math.round(optimizer.totalKm(order, points) * 10) / 10.0,
