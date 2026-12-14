@@ -311,6 +311,8 @@ $('reservations').onsubmit=e=>{
   if(body.confirmDistance===null) return;
   const editing=trip && trip.request.city===city() && trip.destination.countryCode===destination.countryCode;
   if(trip&&!editing&&!confirm('다른 여행지로 새 일정을 시작할까요? 현재 선택한 장소와 링크는 새 일정에 옮겨지지 않아요.')) return;
+  // 교통편·숙소를 저장하면 서버가 만들어 둔 자동 일정과 사실 확인 결과를 지우므로 먼저 알린다.
+  if(editing&&trip.plan&&!confirm('교통편이나 숙소를 저장하면 지금 만든 일정과 확인 결과가 지워지고 다시 만들어야 해요. 고른 장소와 직접 짠 초안은 남아요. 저장할까요?')) return;
   run('교통편과 날씨를 확인하고 있어요',async()=>{
     try {
       trip=await api(editing?url('/reservations'):'/trips/booked',editing?'PUT':'POST',body);
