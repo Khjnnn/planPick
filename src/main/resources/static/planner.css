@@ -153,3 +153,9 @@ button.caution{min-height:30px}
 .localName,.localAddress{font-size:13px;color:#475e7f;overflow-wrap:anywhere}
 .candidate .address{overflow-wrap:anywhere}
 .candidate .address svg{flex:none}
+/* 손가락으로 누르는 화면에서는 카드 안 작은 링크도 누르기 쉽게 높이를 확보한다. */
+@media(max-width:860px),(pointer:coarse){
+  .cardLinks{column-gap:14px}
+  .cardLinks a,.cardLinks button.link,.visitInfo a,button.link[data-act]{display:inline-flex;align-items:center;min-height:32px}
+  footer a{display:inline-block;padding-block:6px}
+}
