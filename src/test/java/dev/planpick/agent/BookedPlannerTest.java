@@ -171,4 +171,22 @@ class BookedPlannerTest {
         assertThat(legs.get(0).path("from").asText()).isEqualTo("lodging");
         assertThat(legs.get(1).path("to").asText()).isEqualTo("lodging");
     }
+
+    @Test
+    void selectedNightViewGoesToADayThatStillHasAnEvening() {
+        // QA 재현: 출발일은 공항 이동 때문에 17시에 끝난다. 앞날에 저녁이 남아 있는데 야경을 출발일 오전에 넣었다.
+        LocalDate thursday = LocalDate.of(2026, 12, 17);
+        var trip = new TripRequest("부산", thursday, 3, null, null, dev.planpick.domain.Pace.NORMAL, List.of(), "");
+        var constraints = new TravelConstraints(thursday.atTime(10, 0), thursday.plusDays(2).atTime(19, 30),
+                new GeoPoint(35.1631, 129.1635), "해운대 숙소");
+        var selected = Set.of("busan-gwangalli", "busan-haeundae", "busan-dongbaek", "busan-museum",
+                "busan-yonggungsa", "busan-gamcheon", "busan-jagalchi");
+        var ctx = new PlanningContext(trip, Fixtures.PLACES, Map.of(), selected, constraints, MoveScenario.BALANCED);
+        var result = planner.plan(ctx);
+        var night = result.draft().days().stream().flatMap(d -> d.stops().stream())
+                .filter(s -> s.placeId().equals("busan-gwangalli")).findFirst().orElseThrow();
+        assertThat(LocalTime.parse(night.startTime())).isAfterOrEqualTo(LocalTime.of(17, 30));
+        assertThat(result.draft().days().stream().flatMap(d -> d.stops().stream()).map(ItineraryDraft.Stop::placeId))
+                .containsAll(selected);
+    }
 }

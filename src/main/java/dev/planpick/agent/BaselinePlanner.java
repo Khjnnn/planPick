@@ -99,7 +99,7 @@ public class BaselinePlanner {
             Schedule best = null;
             int bestCost = Integer.MAX_VALUE;
             for (LocalDate date : available.get(id)) {
-                Schedule current = routes.get(date);
+                final Schedule current = routes.get(date);
                 Schedule attempt = insert(ctx, current, new Visit(p, Slot.ANY));
                 if (attempt == null) {
                     continue;
@@ -108,6 +108,11 @@ public class BaselinePlanner {
                 int cost = attempt.travelMinutes() - current.travelMinutes() + 20 * current.visits().size();
                 if (!p.indoor() && rainy(ctx, date)) {
                     cost += 60;
+                }
+                // 야경은 저녁, 고른 식당은 식사 때 갈 수 있는 날을 먼저 고른다. 출발일 낮에 야경을 넣지 않도록 한다.
+                List<Slot> wanted = preferredSlots(p);
+                if (!wanted.isEmpty() && wanted.stream().noneMatch(slot -> insert(ctx, current, new Visit(p, slot)) != null)) {
+                    cost += SLOT_MISS_PENALTY;
                 }
                 if (cost < bestCost) {
                     best = attempt;
@@ -181,6 +186,16 @@ public class BaselinePlanner {
             }
         }
         return route;
+    }
+
+    private static final int SLOT_MISS_PENALTY = 120;
+
+    private static List<Slot> preferredSlots(Place p) {
+        return switch (p.category()) {
+            case NIGHTVIEW -> List.of(Slot.EVENING);
+            case FOOD -> List.of(Slot.LUNCH, Slot.DINNER);
+            default -> List.of();
+        };
     }
 
     private Schedule prefer(PlanningContext ctx, Schedule day, Visit visit, List<Slot> options) {
