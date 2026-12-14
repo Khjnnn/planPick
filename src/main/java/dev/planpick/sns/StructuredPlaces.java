@@ -54,6 +54,27 @@ public final class StructuredPlaces {
     private static final Pattern FIELD_MARKER = Pattern.compile("(?:📍|🔖|⭐\\uFE0F?|⏰|🕒|☎\\uFE0F?|📞|💰|🅿\\uFE0F?)");
     private static final Pattern HOTEL = Pattern.compile(
             "호텔|리조트|게스트하우스|호스텔|하얏트|메리어트|힐튼|쉐라톤|노보텔|hotel|resort|hostel");
+    // 음식·장소 그림 문자로 시작하는 줄. 바로 아래에 주소나 지도가 있을 때만 상호 줄로 본다.
+    private static final Pattern EMOJI_HEADING = Pattern.compile(
+            "^(?:[🍜🍣🍱🍙🍛🍝🍕🍔🥩🍖🍗🍤🍰🍦🍧🍩☕🍺🍶🍷🥢🍲🥘🍢🍡🏯⛩🏖🌉🌃🗼🛍]\\uFE0F?\\s*)+(.{2,60})$");
+    // 번지까지 적은 일본 주소: "福岡市中央区天神2-3-4", "〒810-0001 ...". 상호로 읽지 않는다.
+    private static final Pattern JP_ADDRESS = Pattern.compile(
+            "^(?:〒?\\s*\\d{3}-?\\d{4}\\s*)?(?:[\\p{IsHan}]{1,4}[都道府県])?[\\p{IsHan}\\p{IsKatakana}ー]{1,8}[市区町村郡]"
+                    + "[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー]{0,12}\\s*[0-9０-９]+(?:\\s*[-−－丁目番地号の]\\s*[0-9０-９]+)*.*$");
+    // 괄호 속 현지 표기: "미소라멘 텐진점 (ミソラーメン 天神店)". 한글이 없고 일본어 가게 표기가 있을 때만.
+    private static final Pattern LOCAL_NAME = Pattern.compile(
+            "^(.{2,50}?)\\s*[(（]([^()（）\\p{IsHangul}]*[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}][^()（）\\p{IsHangul}]*)[)）]$");
+    private static final Pattern LOCAL_STORE = Pattern.compile("[店館屋亭堂]|本舗");
+    // 끝에 오는 음식 이름. 같은 가게를 소개하는 챕터 사이에서 메뉴만 적은 챕터를 가려낼 때 쓴다.
+    private static final Pattern DISH_NOUN = Pattern.compile(
+            "(칼국수|수제비|막국수|비빔국수|국수|물냉면|비빔냉면|냉면|밀면|돼지국밥|순대국밥|국밥|떡볶이|김밥|비빔밥|덮밥|라멘|우동|"
+                    + "돈까스|돈가스|짬뽕|짜장면|만두|전골|찌개|순두부|빙수|파전|전|초밥|회|구이|갈비|보쌈|족발|수육|해장국|곰탕|"
+                    + "대구탕|탕|국|죽)$");
+    // "💰 900엔~", "가격: 1만 2천원" 처럼 가격만 적은 줄.
+    private static final Pattern PRICE = Pattern.compile(
+            "(?i)^(?:💰\\uFE0F?|💴|💵|가격|価格|price)\\s*[:：]?\\s*(.{1,40}?(?:\\d|만|천).{0,20})$");
+    private static final Pattern STORE_WORD = Pattern.compile(
+            "식당|가게|상회|수산|횟집|가든|회관|반점|본점|분점|직영점|\\d{1,2}호점|[가-힣]점$|집$|옥$|당$|관$");
 
     // 번지 없이 동네까지만 적은 위치 줄. "福岡市中央区天神", "부산 해운대구 중동" 같은 형태는 상호가 아니라 위치다.
     private static final Pattern JP_LOCALITY = Pattern.compile(
@@ -95,14 +116,24 @@ public final class StructuredPlaces {
             var entry = chapterTimes.floorEntry(cue.second());
             if (entry != null) remarks.computeIfAbsent(entry.getValue(), key -> new ArrayList<>()).add(cue.text());
         }
+        Item store = null;
+        boolean inMenuRun = false;
         for (int i = 0; i < headings.size() && places.size() < 40; i++) {
             Heading heading = headings.get(i);
             int end = i + 1 == headings.size() ? lines.size() : headings.get(i + 1).index();
             List<String> details = new ArrayList<>(lines.subList(heading.index() + 1, end));
             details.addAll(remarks.getOrDefault(heading, List.of()));
+            if (heading.second() >= 0 && store != null && details.isEmpty() && menuOf(store.name, heading.name(), inMenuRun)) {
+                // 같은 가게 챕터 뒤에 메뉴 이름만 적은 챕터는 장소가 아니라 그 가게의 메뉴다.
+                addMenu(store, heading.name().strip() + "(" + heading.time() + ")");
+                inMenuRun = true;
+                continue;
+            }
             // 한 가게만 소개하는 릴스는 본문 끝에 상호와 주소를 붙이는 경우가 많다.
             if (headings.size() == 1 && heading.second() < 0) details.addAll(lines.subList(0, heading.index()));
-            readSection(places, heading, lines.get(heading.index()), details, text.title());
+            Item item = readSection(places, heading, lines.get(heading.index()), details, text.title());
+            store = item != null && "FOOD".equals(item.category) && heading.second() >= 0 ? item : null;
+            inMenuRun = false;
         }
         for (Item item : found.places) {
             String key = NameMatcher.normalize(item.name);
@@ -194,13 +225,15 @@ public final class StructuredPlaces {
             } else if (label.find()) {
                 name = label.replaceFirst("");
             } else {
-                Matcher boxed = BOXED.matcher(line), bracketed = BRACKETED.matcher(line);
-                if (boxed.matches() && nearLocation(lines, i)) name = boxed.group(1).strip();
+                Matcher boxed = BOXED.matcher(line), bracketed = BRACKETED.matcher(line), emoji = EMOJI_HEADING.matcher(line);
+                if (emoji.matches() && nearLocation(lines, i) && !PlaceHighlights.isHintLabel(emoji.group(1))
+                        && !emoji.group(1).matches("^[^:：]{1,12}[:：].*")) name = emoji.group(1).strip();
+                else if (boxed.matches() && nearLocation(lines, i)) name = boxed.group(1).strip();
                 else if (bracketed.matches() && nearLocation(lines, i)) name = bracketed.group(1).strip();
                 else continue;
             }
             if (!PROMPT.matcher(name).find() && !ADDRESS_LABEL.matcher(name).matches() && !ADDRESS.matcher(name).find()
-                    && !looksLikeLocality(name)
+                    && !looksLikeLocality(name) && !JP_ADDRESS.matcher(name).matches()
                     && !HOURS.matcher(name).matches() && !PlaceHighlights.isHintLabel(name)) {
                 headings.add(new Heading(i, name, "", -1));
             }
@@ -215,6 +248,7 @@ public final class StructuredPlaces {
                     || BRACKETED.matcher(line).matches())) break;
             String value = LABEL.matcher(line).replaceFirst("");
             if (MAP.matcher(line).find() || ADDRESS.matcher(value).find() || i > index && looksLikeLocality(value)
+                    || i > index && JP_ADDRESS.matcher(value).matches()
                     || ADDRESS_LABEL.matcher(line).matches() || line.contains("추천 메뉴")) return true;
         }
         return false;
@@ -246,10 +280,49 @@ public final class StructuredPlaces {
         return url;
     }
 
-    private static void readSection(Map<String, Item> places, Heading heading, String sourceLine,
+    /**
+     * 메뉴 챕터 판단. 가게 표시어(식당·본점·○○점 등)가 없는 음식 이름이고,
+     * 바로 앞 가게 이름과 같은 음식으로 끝나거나 이미 그 가게의 메뉴 챕터가 이어지는 중일 때만 메뉴로 본다.
+     */
+    static boolean menuOf(String storeName, String chapter, boolean inMenuRun) {
+        String dish = chapter == null ? "" : chapter.strip();
+        if (!dish.matches("\\p{IsHangul}{2,12}") || STORE_WORD.matcher(dish).find()
+                || HOTEL.matcher(dish).find() || GENERIC.matcher(dish).matches()) return false;
+        Matcher dishNoun = DISH_NOUN.matcher(dish);
+        if (!dishNoun.find() || dish.equals(dishNoun.group(1))) return false;
+        if (inMenuRun) return true;
+        // 앞 챕터가 지점·가게 표시어까지 적은 상호일 때만 뒤의 맨 음식 이름을 메뉴로 본다.
+        // "할매국밥" 다음 "쌍둥이국밥"처럼 표시어 없는 상호가 이어지는 목록은 각각 가게로 둔다.
+        if (!storeName.strip().contains(" ") && !STORE_WORD.matcher(storeName.strip()).find()) return false;
+        // 지점은 splitBranch가 띄어 둔 마지막 낱말이다. "늘봄칼국수 본점" -> "늘봄칼국수".
+        String trimmed = storeName.strip();
+        int space = trimmed.lastIndexOf(' ');
+        String base = space > 0 && trimmed.substring(space + 1).matches("\\p{IsHangul}{0,4}(?:점|본점|분점|직영점|\\d{1,2}호점)")
+                ? trimmed.substring(0, space).replaceAll("\\s+", "")
+                : trimmed.replaceAll("\\s+", "").replaceFirst("(?:본점|분점|직영점|\\d{1,2}호점)$", "");
+        Matcher storeNoun = DISH_NOUN.matcher(base);
+        return storeNoun.find() && storeNoun.group(1).length() >= 2 && storeNoun.group(1).equals(dishNoun.group(1))
+                && !base.equals(dish);
+    }
+
+    private static void addMenu(Item store, String dish) {
+        String feature = store.feature == null ? "" : store.feature;
+        if (feature.contains(dish.replaceFirst("\\(.*$", ""))) return;
+        String next = feature.startsWith("소개 메뉴 · ") ? feature + ", " + dish
+                : "소개 메뉴 · " + dish + (feature.isBlank() ? "" : " · " + feature);
+        if (next.length() <= 90) store.feature = next;
+    }
+
+    private static Item readSection(Map<String, Item> places, Heading heading, String sourceLine,
                                     List<String> details, String title) {
         String name = heading.name();
         String dish = "";
+        String local = "";
+        Matcher localName = LOCAL_NAME.matcher(name);
+        if (localName.matches() && LOCAL_STORE.matcher(localName.group(2)).find()) {
+            name = localName.group(1).strip();
+            local = localName.group(2).strip();
+        }
         Matcher namedDish = DISH.matcher(name);
         if (namedDish.matches() && (FOOD.matcher(namedDish.group(2)).find()
                 || namedDish.group(2).matches(".*(?:해산물|생선|장어|돼지고기|소고기|덮밥|면요리|정식|빙수|튀김|초밥|조개구이).*"))) {
@@ -260,11 +333,17 @@ public final class StructuredPlaces {
         String review = "";
         String map = sectionMap(sourceLine, details);
         String hours = "";
+        String price = "";
         List<String> content = new ArrayList<>();
         for (String line : details) {
             if (line.length() > 2400) continue;
             String value = LABEL.matcher(withoutMap(line)).replaceFirst("").replaceFirst("^[🔖📝💡]\\uFE0F?\\s*", "");
             if (value.isBlank() || value.length() > 300) continue;
+            Matcher priced = PRICE.matcher(value);
+            if (priced.matches() && price.isEmpty()) {
+                price = priced.group(1).strip();
+                continue;
+            }
             Matcher rating = REVIEW.matcher(value);
             if (rating.matches()) {
                 review = "게시물 기준 구글 평점 " + rating.group(1);
@@ -277,7 +356,8 @@ public final class StructuredPlaces {
             } else if (addr.matches()) {
                 address = addr.group(2);
             } else if (address.isEmpty() && (ADDRESS.matcher(value).find() && value.length() <= 180
-                    || looksLikeLocality(value) || ROMAN_ADDRESS.matcher(value).find() && value.length() <= 160)) {
+                    || looksLikeLocality(value) || JP_ADDRESS.matcher(value).matches() && value.length() <= 160
+                    || ROMAN_ADDRESS.matcher(value).find() && value.length() <= 160)) {
                 address = value;
             } else {
                 content.add(value);
@@ -301,16 +381,25 @@ public final class StructuredPlaces {
         if (!hours.isEmpty()) reason = (heading.second() >= 0 ? reason + " · " : "") + "게시물의 영업시간 " + hours;
         if (!review.isBlank()) reason = reason.equals("본문에 표시된 장소") ? review : reason + " · " + review;
         Item item = add(places, name, address, reason, quote, title, map);
-        if (item == null) return;
+        if (item == null) return null;
         if (dish.isBlank() && heading.second() >= 0 && "FOOD".equals(item.category)) {
             String cuisine = name.split(" ", 2)[0];
             if (cuisine.matches("츠케멘|라멘|야키니쿠|모츠나베|야키토리|우동|스시|오마카세|돈카츠|규카츠")) dish = cuisine;
         }
         if (!dish.isBlank() && item.feature.isBlank()) item.feature = "소개 메뉴 · " + dish;
+        PlaceHighlights.summarize(item, content);
+        if (!price.isEmpty() && !item.feature.contains(price)) {
+            String withPrice = item.feature.isBlank() ? "가격 " + price : item.feature + " · 가격 " + price;
+            if (withPrice.length() <= 90) item.feature = withPrice;
+        }
+        if (!local.isBlank() && !item.feature.contains(local)) {
+            String withLocal = "현지 표기 " + local + (item.feature.isBlank() ? "" : " · " + item.feature);
+            item.feature = withLocal.length() <= 90 ? withLocal : withLocal.substring(0, 90);
+        }
         if (!dish.isBlank() || PlaceCategory.ATTRACTION.name().equals(item.category) && content.stream().anyMatch(s -> s.matches("^(?:추천\\s*메뉴|대표\\s*메뉴|메뉴|おすすめメニュー|[Mm]enu)\\s*[:：].+"))) {
             item.category = PlaceCategory.FOOD.name();
         }
-        PlaceHighlights.summarize(item, content);
+        return item;
     }
 
     private static Item add(Map<String, Item> places, String raw, String address, String reason, String quote,
@@ -340,6 +429,8 @@ public final class StructuredPlaces {
         return saved;
     }
 
+    private static final Pattern DISH_TAIL = Pattern.compile(
+            "^(\\p{IsHangul}{2,}(?:대구탕|해장국|국밥|칼국수|막국수|냉면|밀면|김밥|떡볶이|순두부|곰탕|갈비|횟집|수산|식당))(\\p{IsHangul}{2,3})$");
     private static final Pattern BRANCH_SUFFIX = Pattern.compile("^(\\p{IsHangul}{2,}?)(본점|직영점|분점|\\d{1,2}호점)$");
     private static final Pattern DESCRIPTIVE = Pattern.compile(
             "^(?:거대|대왕|왕|초대형|대형|역대급|인생|전설의|미친|엄청난|존맛|jmt)\\p{IsHangul}{0,4}"
@@ -358,6 +449,9 @@ public final class StructuredPlaces {
             if (!area.isEmpty() && rest.length() - area.length() >= 2) {
                 return rest.substring(0, rest.length() - area.length()) + " " + area + suffix.group(2);
             }
+            // "○○대구탕미포본점"처럼 음식 이름 뒤에 동네 이름이 붙은 경우 음식 이름까지를 상호로 본다.
+            Matcher food = DISH_TAIL.matcher(rest);
+            if (food.matches()) return food.group(1) + " " + food.group(2) + suffix.group(2);
             return rest + " " + suffix.group(2);
         }
         if (name.endsWith("점")) {

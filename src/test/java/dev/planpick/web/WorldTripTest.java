@@ -176,6 +176,14 @@ class WorldTripTest {
                 assertThat(call(get(trip + "/locations")).path(second).path("status").asText()).isEqualTo("NOT_FOUND"));
         assertThat(call(get(trip + "/locations")).has(cid)).isFalse();
         assertThat(call(get(trip)).at("/candidates/0/areaHint").asText()).isEqualTo("Tokyo 2");
+        // 사용자가 고른 위치는 일정·지도 핀까지 그대로 이어진다. 뒤늦게 온 자동 검색 결과(35.6813)는 쓰지 않는다.
+        JsonNode plan = call(post(trip + "/plan").param("engine", "baseline")).path("plan");
+        JsonNode stop = null;
+        for (JsonNode s : plan.at("/days/0/stops")) if (s.path("name").asText().equals("별가람식당")) stop = s;
+        assertThat(stop).isNotNull();
+        assertThat(stop.path("lat").asDouble()).isEqualTo(35.6831);
+        assertThat(stop.path("lon").asDouble()).isEqualTo(139.7685);
+        assertThat(call(get(trip)).toString()).doesNotContain("Tokyo 1");
     }
 
     @Test
