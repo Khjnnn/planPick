@@ -1,6 +1,7 @@
 package dev.planpick.agent;
 
 import dev.planpick.domain.GeoPoint;
+import dev.planpick.domain.OpeningHours;
 import dev.planpick.domain.Place;
 import dev.planpick.domain.PlaceCategory;
 import dev.planpick.domain.WeatherDay;
@@ -256,6 +257,13 @@ public class BaselinePlanner {
                 if (!earlyHours) {
                     start = Math.max(start, (p.opens().toSecondOfDay() + 59) / 60);
                 }
+            }
+            if (p.breakStart() != null && p.breakEnd() != null && start < p.breakEnd().toSecondOfDay() / 60
+                    && start + p.stayMinutes() > p.breakStart().toSecondOfDay() / 60) {
+                start = p.breakEnd().toSecondOfDay() / 60;
+            }
+            if (start < 24 * 60 && OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L))) {
+                return null;
             }
             if (start >= visit.slot().until || p.stayMinutes() > end - start) {
                 return null;

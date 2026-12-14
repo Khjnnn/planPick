@@ -23,7 +23,11 @@ public record Place(
         LocalTime closes,
         Set<DayOfWeek> closedDays,
         List<String> tags,
-        String source) {
+        String source,
+        LocalTime breakStart,
+        LocalTime breakEnd,
+        LocalTime lastOrder,
+        String hoursSource) {
 
     public Place {
         closedDays = closedDays == null ? Set.of() : Set.copyOf(closedDays);
@@ -31,6 +35,25 @@ public record Place(
         if (stayMinutes <= 0) {
             stayMinutes = 60;
         }
+    }
+
+    public Place(String id, String name, String city, PlaceCategory category, double lat, double lon, boolean indoor,
+                 int stayMinutes, LocalTime opens, LocalTime closes, Set<DayOfWeek> closedDays, List<String> tags,
+                 String source) {
+        this(id, name, city, category, lat, lon, indoor, stayMinutes, opens, closes, closedDays, tags, source,
+                null, null, null, null);
+    }
+
+    /** 게시물 등 다른 출처의 영업시간을 덧붙인다. 이미 가진 값은 바꾸지 않는다. */
+    public Place withHours(OpeningHours h, String from) {
+        if (h == null || h.empty()) return this;
+        boolean useRange = opens == null && h.opens() != null && h.closes() != null;
+        java.util.Set<DayOfWeek> days = new java.util.HashSet<>(closedDays);
+        days.addAll(h.closedDays());
+        return new Place(id, name, city, category, lat, lon, indoor, stayMinutes,
+                useRange ? h.opens() : opens, useRange ? h.closes() : closes, days, tags, source,
+                breakStart != null ? breakStart : h.breakStart(), breakEnd != null ? breakEnd : h.breakEnd(),
+                lastOrder != null ? lastOrder : h.lastOrder(), hoursSource != null ? hoursSource : from);
     }
 
     public GeoPoint point() {

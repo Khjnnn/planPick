@@ -287,7 +287,7 @@ public class TripService {
                     || !editing && input.candidateId() != null && (source == null || source.resolved())) {
                 throw new IllegalArgumentException("위치를 확인할 후보를 다시 선택해 주세요.");
             }
-            Place pin = s.places.prepare(s.lodging, input, editing ? source.placeId() : null);
+            Place pin = withPostHours(s.places.prepare(s.lodging, input, editing ? source.placeId() : null), source);
             List<Location> alternatives = searchAlternatives(s, input, pin);
             Candidate previous = s.candidates.values().stream().filter(c -> pin.id().equals(c.placeId()))
                     .findFirst().orElse(null);
@@ -320,6 +320,31 @@ public class TripService {
             if (preview != null) s.manual = new Views.ManualDraft(List.copyOf(draft), planView(s, preview));
             return view(s);
         }
+    }
+
+    /** 일정표에서 바로 보이도록 브레이크타임·라스트오더를 메모에 덧붙인다. */
+    static String withHoursNote(String note, Place p) {
+        List<String> parts = new ArrayList<>();
+        if (p.breakStart() != null && p.breakEnd() != null) parts.add("브레이크 " + p.breakStart() + "~" + p.breakEnd());
+        if (p.lastOrder() != null) parts.add("라스트오더 " + p.lastOrder());
+        if (parts.isEmpty()) return note;
+        String hours = String.join(" · ", parts) + (p.hoursSource() == null ? "" : " (" + p.hoursSource() + " 기준)");
+        return note == null || note.isBlank() ? hours : note + " · " + hours;
+    }
+
+    /** 링크 후보에 적혀 있던 영업시간·브레이크타임·라스트오더·휴무일을 장소에 붙인다. 적힌 것만 쓴다. */
+    static Place withPostHours(Place pin, Candidate source) {
+        if (source == null) return pin;
+        String reason = source.reason() == null ? "" : source.reason();
+        int at = reason.indexOf("영업시간 ");
+        String segment = at < 0 ? "" : reason.substring(at + 5).split(" · ", 2)[0];
+        var main = dev.planpick.domain.OpeningHours.parse(segment);
+        var extra = dev.planpick.domain.OpeningHours.parse(reason + "\n" + source.feature() + "\n" + source.tip());
+        var merged = new dev.planpick.domain.OpeningHours(main.opens(), main.closes(),
+                main.breakStart() != null ? main.breakStart() : extra.breakStart(),
+                main.breakStart() != null ? main.breakEnd() : extra.breakEnd(),
+                main.lastOrder() != null ? main.lastOrder() : extra.lastOrder(), extra.closedDays());
+        return pin.withHours(merged, "게시물");
     }
 
     private static List<Location> searchAlternatives(TripSession s, TripPlaces.Input input, Place pin) {
@@ -1087,7 +1112,7 @@ public class TripService {
                     LocalTime start = safeTime(st.startTime());
                     stops.add(new Views.StopView(i + 1, p.id(), p.name(), p.category().name(), p.lat(), p.lon(),
                             st.startTime(), start == null ? "" : start.plusMinutes(st.durationMinutes()).toString(),
-                            st.durationMinutes(), st.note(), p.indoor(), "manual".equals(run.engine()) || selected.contains(p.id()), leg));
+                            st.durationMinutes(), withHoursNote(st.note(), p), p.indoor(), "manual".equals(run.engine()) || selected.contains(p.id()), leg));
                 }
                 Views.LegView out = null;
                 Views.LegView back = null;

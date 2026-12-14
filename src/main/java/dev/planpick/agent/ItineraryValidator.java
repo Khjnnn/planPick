@@ -2,6 +2,7 @@ package dev.planpick.agent;
 
 import dev.planpick.agent.ValidationReport.Issue;
 import dev.planpick.domain.GeoPoint;
+import dev.planpick.domain.OpeningHours;
 import dev.planpick.domain.Place;
 import dev.planpick.domain.PlaceCategory;
 import dev.planpick.domain.WeatherDay;
@@ -156,13 +157,24 @@ public class ItineraryValidator {
                 errors.add(new Issue(d, place.id(), "OUTSIDE_DAY_WINDOW", place.name() + " 일정이 그날 가능한 시간("
                         + windowStart + "~" + windowEnd + ") 밖입니다."));
             }
+            // 게시물에서 읽은 시간은 바뀌었을 수 있어 경고로 알리고, 확인된 자료의 시간만 오류로 막는다.
+            String basis = place.hoursSource() == null ? "" : "(" + place.hoursSource() + " 기준)";
+            List<Issue> hoursIssues = place.hoursSource() == null ? errors : warnings;
             if (place.closedDays().contains(date.getDayOfWeek())) {
-                errors.add(new Issue(d, place.id(), "CLOSED_DAY", place.name() + " 은(는) "
-                        + korean(date.getDayOfWeek()) + "요일 휴무입니다."));
+                hoursIssues.add(new Issue(d, place.id(), "CLOSED_DAY", place.name() + " 은(는) "
+                        + korean(date.getDayOfWeek()) + "요일 휴무입니다" + basis + "."));
             }
             if (!openDuring(place, start, end)) {
-                errors.add(new Issue(d, place.id(), "OUTSIDE_OPENING_HOURS", place.name() + " 운영 시간은 "
-                        + place.opens() + "~" + place.closes() + " 입니다."));
+                hoursIssues.add(new Issue(d, place.id(), "OUTSIDE_OPENING_HOURS", place.name() + " 운영 시간은 "
+                        + place.opens() + "~" + place.closes() + " 입니다" + basis + "."));
+            }
+            if (OpeningHours.inBreak(place, start, end)) {
+                hoursIssues.add(new Issue(d, place.id(), "BREAK_TIME", place.name() + " 은(는) " + place.breakStart()
+                        + "~" + place.breakEnd() + " 브레이크타임이라 " + start + "~" + end + " 방문과 겹칩니다" + basis + "."));
+            }
+            if (OpeningHours.afterLastOrder(place, start)) {
+                hoursIssues.add(new Issue(d, place.id(), "AFTER_LAST_ORDER", place.name() + " 라스트오더가 "
+                        + place.lastOrder() + "인데 " + start + "에 도착합니다" + basis + "."));
             }
             if (prevId != null) {
                 Optional<GeoPoint> from = ctx.point(prevId);

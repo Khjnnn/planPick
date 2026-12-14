@@ -40,7 +40,7 @@ public final class StructuredPlaces {
     private static final Pattern BUILDING = Pattern.compile("([가-힣0-9·-]+[로길])\\s+(\\d+(?:-\\d+)?)\\b");
     private static final Pattern TIME_RANGE = Pattern.compile("^\\d\\d?:\\d\\d\\s*[~-–—]\\s*\\d\\d?:\\d\\d.*");
     private static final Pattern HOURS = Pattern.compile(
-            "(?i)^(?:⏰|🕒|영업\\s*시간|운영\\s*시간|営業時間|(?:opening )?hours)\\s*[:：|]?\\s*(.+)");
+            "(?i)^(?:(?:⏰|🕒)\\uFE0F?\\s*(?:영업\\s*시간|운영\\s*시간|営業時間|(?:opening )?hours)?|영업\\s*시간|운영\\s*시간|営業時間|(?:opening )?hours)\\s*[:：|]?\\s*(.+)");
     private static final Pattern GENERIC = Pattern.compile(
             "(?:intro|outro|opening|ending|day\\d+|\\d+일차|인트로|오프닝|시작|잡담|잡설|수다|일상|"
                     + "프롤로그|에필로그|엔딩|마무리|예고|예고편|하이라이트|구독|광고|협찬|이동|도착|출발|"

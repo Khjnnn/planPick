@@ -109,13 +109,21 @@ public final class ManualPlanner {
 
     private static LocalDateTime earliest(LocalDate date, LocalDateTime arrival, Place place, int minutes) {
         LocalDateTime start = ceilMinute(arrival);
-        if (!place.hasOpeningHours() || place.opens().equals(place.closes())) return start;
+        if (!place.hasOpeningHours() || place.opens().equals(place.closes())) return afterBreak(date, start, place, minutes);
         // 심야 영업 장소는 새벽 마감 전에 방문을 마칠 수 있으면 저녁까지 기다리지 않는다.
         if (place.opens().isAfter(place.closes()) && !start.plusMinutes(minutes).isAfter(date.atTime(place.closes()))) {
             return start;
         }
         LocalDateTime opening = date.atTime(place.opens());
-        return start.isBefore(opening) ? ceilMinute(opening) : start;
+        start = start.isBefore(opening) ? ceilMinute(opening) : start;
+        return afterBreak(date, start, place, minutes);
+    }
+
+    /** 브레이크타임에 걸리면 브레이크가 끝난 뒤로 미룬다. */
+    private static LocalDateTime afterBreak(LocalDate date, LocalDateTime start, Place place, int minutes) {
+        if (place.breakStart() == null || place.breakEnd() == null || !start.toLocalDate().equals(date)) return start;
+        LocalDateTime bs = date.atTime(place.breakStart()), be = date.atTime(place.breakEnd());
+        return start.isBefore(be) && start.plusMinutes(minutes).isAfter(bs) ? be : start;
     }
 
     private static LocalDateTime ceilMinute(LocalDateTime time) {
