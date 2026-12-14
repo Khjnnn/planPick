@@ -84,7 +84,7 @@
     <label>블로그, 유튜브 브이로그, 인스타그램 링크</label>
     <input id="url" placeholder="https://blog.naver.com/... 또는 https://youtu.be/...">
     <details><summary>자막이나 캡션 붙여넣기 (선택)</summary>
-      <textarea id="pasted" placeholder="유튜브 자막, 인스타 캡션처럼 링크만으로 안 읽히는 내용"></textarea>
+      <textarea id="pasted" placeholder="자동으로 읽지 못한 자막·캡션이나 추가 메모"></textarea>
     </details>
     <div style="margin-top:8px"><button id="btn-source">후보 뽑기</button></div>
     <div id="sources" class="muted" style="margin-top:8px"></div>
@@ -142,6 +142,7 @@
 <script>
 const COLORS = ['#2f6fde', '#e0712b', '#1f8a4c', '#9b4dca', '#c53030', '#0f8b8d', '#a16207'];
 const CATEGORY = {ATTRACTION:'명소', CULTURE:'문화', NATURE:'자연', FOOD:'식당', CAFE:'카페', SHOPPING:'쇼핑', NIGHTVIEW:'야경'};
+const WEATHER_CREDIT = ' · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)';
 let trip = null, view = 'plan', pinMode = false, nextState = null;
 const map = L.map('map').setView([37.5665, 126.978], 12);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
@@ -305,7 +306,7 @@ function renderPanel() {
       (p.errors.length ? `<div class="err"><b>고칠 점</b><ul class="issues">${p.errors.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
       (p.warnings.length ? `<div><b>참고</b><ul class="issues muted">${p.warnings.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
       p.days.map((d, i) => `<h3 style="color:${COLORS[i % COLORS.length]}">${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3>
-        <div class="muted">${d.weather ? `${esc(d.weather.summary)} ${Math.round(d.weather.tempMin)}~${Math.round(d.weather.tempMax)}°C, 비 ${d.weather.precipitationProbability}%` : '날씨 예보 없음'}</div>` +
+        <div class="muted">${d.weather ? `${esc(d.weather.summary)} ${Math.round(d.weather.tempMin)}~${Math.round(d.weather.tempMax)}°C, 비 ${d.weather.precipitationProbability}%${WEATHER_CREDIT}` : '날씨 예보 없음'}</div>` +
         d.stops.map(s => `<div class="stop"><div class="num" style="background:${COLORS[i % COLORS.length]}">${s.order}</div>
           <div><b>${esc(s.start)}~${esc(s.end)} ${esc(s.name)}</b> <span class="muted">${esc(CATEGORY[s.category] || s.category)}${s.indoor ? ', 실내' : ''}</span>
           ${s.selectedByUser ? '<span class="badge b-OK">내가 고른 곳</span>' : ''} ${fcBadge(s.placeId)}
@@ -316,7 +317,7 @@ function renderPanel() {
           <button class="ghost" onclick="window.print()">인쇄</button>
           <a href="/api/trips/${trip.id}/summary.csv"><button class="ghost">CSV 받기</button></a>
           <a href="/api/trips/${trip.id}/summary.md" target="_blank"><button class="ghost">마크다운</button></a></div>` +
-        sum.days.map(d => `<h3>${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3><div class="muted">${esc(d.weather)}</div>
+        sum.days.map(d => `<h3>${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3><div class="muted">${esc(d.weather)}${d.weather === '예보 없음' ? '' : WEATHER_CREDIT}</div>
           <table><tr><th>시간</th><th>장소</th><th>분류</th><th>머무는 시간</th><th>다음 이동</th><th>확인</th></tr>
           ${d.rows.map(r => `<tr><td>${esc(r.time)}</td><td>${esc(r.place)}<div class="muted">${esc(r.note)}</div></td><td>${esc(r.category)}</td><td>${r.stayMinutes}분</td><td>${esc(r.moveToNext)}</td><td>${esc(r.check)}</td></tr>`).join('')}</table>
           <div class="muted">도보 약 ${d.walkMinutes}분, 대중교통 약 ${d.transitFareWon.toLocaleString()}원, 택시 약 ${d.taxiFareWon.toLocaleString()}원 (추정)</div>`).join('');

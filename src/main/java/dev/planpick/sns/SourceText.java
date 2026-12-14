@@ -4,7 +4,7 @@ package dev.planpick.sns;
  * 링크에서 뽑아낸 글.
  *
  * @param platform naver_blog, youtube, instagram, web, pasted
- * @param note     사용자에게 보여줄 안내(예: 자막은 붙여넣어야 함)
+ * @param note     사용자에게 보여줄 안내(예: 자막 읽기 결과, 붙여넣기 안내)
  */
 public record SourceText(String url, String platform, String title, String text, String note) {
 

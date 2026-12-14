@@ -11,7 +11,7 @@ public record PlanPickProperties(Anthropic anthropic, Places places, TourApi tou
         anthropic = anthropic == null ? new Anthropic(null, null, null, 0, 0, 0, null) : anthropic;
         places = places == null ? new Places(null) : places;
         tourApi = tourApi == null ? new TourApi(null, null) : tourApi;
-        youtube = youtube == null ? new Youtube(null) : youtube;
+        youtube = youtube == null ? new Youtube(null, 0) : youtube;
         weather = weather == null ? new Weather(null, true) : weather;
         factCheck = factCheck == null ? new FactCheck(false, 3) : factCheck;
     }
@@ -47,9 +47,10 @@ public record PlanPickProperties(Anthropic anthropic, Places places, TourApi tou
         }
     }
 
-    public record Youtube(String apiKey) {
+    public record Youtube(String executable, int timeoutSeconds) {
         public Youtube {
-            apiKey = apiKey == null ? "" : apiKey;
+            executable = executable == null || executable.isBlank() ? "yt-dlp" : executable;
+            timeoutSeconds = timeoutSeconds <= 0 ? 45 : Math.min(timeoutSeconds, 120);
         }
     }
 

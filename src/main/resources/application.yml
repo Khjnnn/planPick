@@ -31,7 +31,8 @@ planpick:
     service-key: ${TOUR_API_KEY:}
     base-url: https://apis.data.go.kr/B551011/KorService2
   youtube:
-    api-key: ${YOUTUBE_API_KEY:}
+    executable: ${YT_DLP_PATH:yt-dlp}
+    timeout-seconds: ${YT_DLP_TIMEOUT_SECONDS:45}
   weather:
     base-url: https://api.open-meteo.com/v1/forecast
     enabled: true

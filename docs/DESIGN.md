@@ -9,7 +9,7 @@ LLM 에게 일정을 "생성"만 시키지 않고, **도구로 조사하고 → 
 
 ```
 web/TripController ── trip/TripService (여행 상태, 화면용 View 조립)
-                         ├─ sns/      SourceReader → PlaceExtractor(Claude|사전) → CandidateResolver
+                         ├─ sns/      SourceReader (유튜브: YtDlpYoutubeReader) → PlaceExtractor(Claude|사전) → CandidateResolver
                          ├─ booking/  BookingReader(Claude 비전) → BookingMapper → TravelConstraints
                          ├─ agent/    PlannerAgent(Claude 도구 루프) | BaselinePlanner(규칙)
                          │              └─ PlannerTools: search_places, get_weather, optimize_route, submit_itinerary
@@ -41,6 +41,7 @@ eval/EvalRunner  같은 시나리오로 baseline vs Claude 비교
 - **SSRF 방어** (`UrlGuard`, `SafeFetcher`): http/https 와 80/443 포트만, 사용자 정보가 든 주소 거부, DNS 를 직접 풀어 사설·루프백·링크로컬·메타데이터(169.254.169.254)·CGNAT 주소 차단, 리다이렉트는 매번 다시 검사(최대 3번), 2MB·10초 제한.
 - **프롬프트 주입 방어**: 남의 글은 `<source_content>` 안에 넣고 닫는 태그는 이스케이프. 추출 호출에는 도구를 주지 않아 글이 "어디로 보내라"고 해도 할 수 있는 일이 없음. 메모 칸도 `<user_note>` 로 감쌈. 평가용 예시에 주입 글이 들어 있음.
 - **개인정보**: 캡처에서 이름·예약번호·결제정보는 읽는 필드 자체가 없고, 원본 이미지는 저장하지 않음.
+- **유튜브 수집**: 검증한 영상 ID로 만든 youtube.com 주소만 yt-dlp에 전달. 셸 없이 프로세스를 실행하고, 전역 설정·플러그인·영상 다운로드를 끔. stdout/stderr 동시 소비, 크기·시간 제한, 전용 임시 자막 파일 정리.
 - **검증은 코드가**: 휴무일, 영업시간, 이동시간, 겹침, 고른 장소 누락은 모두 결정적 규칙. 모델이 "괜찮다"고 해도 검증기를 통과해야 확정 가능.
 
 ## 검증 규칙 (ItineraryValidator)
@@ -54,11 +55,13 @@ eval/EvalRunner  같은 시나리오로 baseline vs Claude 비교
 
 ## 확인하지 못한 것
 
-이 프로젝트는 외부 접속이 막힌 환경에서 만들어서 다음은 실제로 호출해 보지 못했습니다.
+외부 연동 명세는 2026-12-14에 다시 확인했습니다([확인 자료](API_INTEGRATIONS.md)). 다음은 아직 실제 호출로 확인하지 못했습니다.
 - Claude 실제 호출 (자격 증명 없음). SDK 타입은 컴파일로 확인했고, 키 없는 경로는 테스트로 확인했습니다.
-- 한국관광공사 TourAPI 응답 형식과 오퍼레이션 이름 (`areaBasedList2`, `detailIntro2` 기준으로 작성)
-- Open-Meteo 날씨 (실패하면 날씨 없이 진행)
+- 한국관광공사 TourAPI 정상 응답(키 없음). 지역·키워드·상세 요청은 로컬 HTTP 서버로 검증했습니다.
 - 웹 검색 팩트체크
+
+Open-Meteo는 서울 3일 실제 응답과 오늘 포함 16일 범위를 확인했습니다. 유튜브 수집은 외부 사이트 상태에 따라
+실패할 수 있어 제목·설명만 사용하는 경로와 붙여넣기 대체 경로를 유지합니다.
 
 ## 다른 선택지
 

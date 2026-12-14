@@ -357,7 +357,9 @@ public class TripService {
         StringBuilder sb = new StringBuilder("# " + sum.city() + " 여행 일정\n\n확정: " + sum.confirmedAt() + "\n");
         for (Views.SummaryDay d : sum.days()) {
             sb.append("\n## ").append(d.dayNo()).append("일차 ").append(d.date()).append(" (").append(d.weekday())
-                    .append(") ").append(d.theme()).append("\n\n날씨: ").append(d.weather()).append("\n\n")
+                    .append(") ").append(d.theme()).append("\n\n날씨: ").append(d.weather())
+                    .append(d.weather().equals("예보 없음") ? "\n\n"
+                            : "\n날씨 출처: [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))\n\n")
                     .append("| 시간 | 장소 | 분류 | 머무는 시간 | 다음 이동 | 확인 |\n|---|---|---|---|---|---|\n");
             for (Views.SummaryRow r : d.rows()) {
                 sb.append("| ").append(r.time()).append(" | ").append(md(r.place())).append(" | ").append(r.category())

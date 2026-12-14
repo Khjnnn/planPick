@@ -28,6 +28,7 @@ import dev.planpick.sns.PlaceExtractor;
 import dev.planpick.sns.SafeFetcher;
 import dev.planpick.sns.SourceReader;
 import dev.planpick.sns.UrlGuard;
+import dev.planpick.sns.YtDlpYoutubeReader;
 import dev.planpick.trip.TripService;
 
 import java.util.List;
@@ -68,7 +69,7 @@ public class AppConfig {
 
     @Bean
     public SourceReader sourceReader(ObjectMapper mapper, PlanPickProperties props) {
-        return new SourceReader(new SafeFetcher(new UrlGuard()), mapper, props.youtube().apiKey());
+        return new SourceReader(new SafeFetcher(new UrlGuard()), new YtDlpYoutubeReader(mapper, props.youtube()));
     }
 
     @Bean
