@@ -157,7 +157,10 @@ public class CandidateLocator {
         if (!district.isBlank() && target.endsWith(district))
             target = target.substring(0, target.length() - district.length());
         String name = NameMatcher.normalize(store.name());
-        String branch = NameMatcher.normalize(store.branch()).replaceFirst("점$", "");
+        // "상호 미포본점"처럼 지점명 전체가 공공데이터의 지점명 칸과 같으면 같은 지점이다.
+        String fullBranch = NameMatcher.normalize(store.branch());
+        if (!fullBranch.isBlank() && (name + fullBranch).equals(NameMatcher.normalize(raw))) return true;
+        String branch = fullBranch.replaceFirst("점$", "");
         if (name.equals(target)) {
             if (raw.endsWith("본점")) return branch.isBlank() || branch.equals("본");
             return !raw.endsWith("직영점") || branch.isBlank() || branch.equals("직영");

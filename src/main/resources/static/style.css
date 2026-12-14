@@ -304,3 +304,12 @@ footer{flex-wrap:wrap}
 }
 
 #providerStatus{white-space:pre-line;line-height:1.75}
+
+/* 내 여행 목록 */
+.myTrips{margin-bottom:16px}
+.myTrips summary{cursor:pointer;font-weight:700;padding:4px 0}
+.myTrips ul{list-style:none;margin:8px 0;padding:0;display:grid;gap:8px}
+.myTrips li{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;border-top:1px solid #e5e7eb;padding-top:8px}
+.myTrips li .hint{display:block}
+.tripActions{display:flex;gap:6px;flex-wrap:wrap}
+.fileButton{cursor:pointer;display:inline-flex;align-items:center}

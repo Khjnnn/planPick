@@ -47,7 +47,8 @@ public class TripController {
 
     @GetMapping("/status")
     public Map<String, Object> status() {
-        return Map.of("claude", gateway.available(), "places", trips.usesTourApi() ? "tourapi" : "sample");
+        return Map.of("claude", gateway.available(), "places", trips.usesTourApi() ? "tourapi" : "sample",
+                "saved", trips.persistent());
     }
 
     public record CreateTripRequest(@NotNull @Valid TripRequest trip, MoveScenario scenario) {
@@ -94,6 +95,30 @@ public class TripController {
     @GetMapping("/trips/{id}")
     public Views.TripView get(@PathVariable String id) {
         return trips.get(id);
+    }
+
+    @GetMapping("/trips")
+    public List<dev.planpick.trip.TripSnapshot.Summary> list() {
+        return trips.list();
+    }
+
+    @PostMapping("/trips/{id}/copy")
+    public Views.TripView copy(@PathVariable String id) {
+        return trips.copy(id);
+    }
+
+    @GetMapping(value = "/trips/{id}/backup.json", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<byte[]> backup(@PathVariable String id) throws IOException {
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"planpick-" + id + ".json\"")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(trips.export(id).getBytes(StandardCharsets.UTF_8));
+    }
+
+    @PostMapping(value = "/trips/import", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Views.TripView restore(@RequestBody String json) {
+        if (json == null || json.length() > 5_000_000) throw new IllegalArgumentException("백업 파일이 너무 커요.");
+        return trips.importTrip(json);
     }
 
     @PutMapping("/trips/{id}/scenario")

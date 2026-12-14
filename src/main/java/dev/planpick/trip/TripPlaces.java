@@ -82,6 +82,10 @@ public final class TripPlaces implements PlaceProvider {
         save(proposed);
     }
 
+    List<Place> ownPlaces() {
+        return List.copyOf(own.values());
+    }
+
     void save(Place place) {
         own.put(place.id(), place);
     }

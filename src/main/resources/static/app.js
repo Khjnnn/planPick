@@ -95,7 +95,9 @@ function remember(id) {
   } catch { /* 브라우저에서 저장을 끈 경우에도 현재 일정은 사용할 수 있다. */ }
 }
 $('restart').onclick=()=>{
-  if(!busy && confirm('새 여행을 시작하면 이 탭에서 현재 일정을 다시 열 수 없어요. 새로 시작할까요?')) {
+  const ask=statusInfo.saved?'새 여행을 시작할까요? 지금 여행은 저장돼 있어 첫 화면의 내 여행에서 다시 열 수 있어요.':
+    '새 여행을 시작하면 이 탭에서 현재 일정을 다시 열 수 없어요. 새로 시작할까요?';
+  if(!busy && confirm(ask)) {
     remember(null);
     location.reload();
   }
@@ -692,6 +694,51 @@ function drawRoute(day) {
     stops:[{...trip.lodging,name:trip.lodgingName||'숙소'},...day.stops]
   });
 }
+// 저장된 여행 목록. 지우기는 제공하지 않는다(파일은 사용자가 직접 관리).
+async function listTrips(){
+  if(!statusInfo.saved) return;
+  let list=[];
+  try{list=await api('/trips');}catch{return;}
+  $('myTrips').hidden=!list.length;
+  $('tripCount').textContent=list.length?list.length+'개':'';
+  const label={DRAFT:'작성 중',PLANNED:'일정 있음',CONFIRMED:'확정'};
+  $('tripList').innerHTML=list.map(t=>`<li><div><b>${esc(t.city)}</b> ${esc(t.startDate)}–${esc(t.endDate)}
+      <span class="hint">${esc(t.lodgingName||'숙소 미정')} · 후보 ${t.candidates}곳 · ${label[t.status]||''}</span></div>
+    <div class="tripActions"><button class="outline" data-open="${esc(t.id)}">열기</button>
+      <button class="plain" data-copy="${esc(t.id)}">복사</button>
+      <a class="plain" href="/api/trips/${encodeURIComponent(t.id)}/backup.json" download>백업</a></div></li>`).join('');
+}
+async function openTrip(id){
+  trip=await api('/trips/'+encodeURIComponent(id));
+  remember(trip.id);
+  lastTripId='';
+  if(trip.plan && trip.status==='CONFIRMED') await showPlan('summary');
+  else if(trip.plan) await showPlan('days');
+  else await showPlaces();
+}
+$('tripList').onclick=e=>{
+  const b=e.target.closest('button');
+  if(!b) return;
+  if(b.dataset.open) run('여행을 여는 중이에요',()=>openTrip(b.dataset.open));
+  if(b.dataset.copy) run('여행을 복사하고 있어요',async()=>{
+    const copy=await api('/trips/'+encodeURIComponent(b.dataset.copy)+'/copy','POST');
+    await listTrips();
+    await openTrip(copy.id);
+  });
+};
+$('importTrip').onchange=e=>{
+  const file=e.target.files[0];
+  e.target.value='';
+  if(!file) return;
+  if(file.size>5_000_000) return message('백업 파일이 너무 커요.');
+  run('백업을 불러오고 있어요',async()=>{
+    const text=await file.text();
+    const res=await fetch('/api/trips/import',{method:'POST',headers:{'Content-Type':'application/json'},body:text});
+    const data=await res.json().catch(()=>null);
+    if(!res.ok||!data) throw new Error(data?.error||'백업 파일을 불러오지 못했어요.');
+    await openTrip(data.id);
+  });
+};
 async function init() {
   initLocations();
   initPlanner();
@@ -700,6 +747,7 @@ async function init() {
   $('dataset').textContent=statusInfo.places==='tourapi'?'한국관광공사 TourAPI · 실제 운영시간은 방문 전 확인하세요.':'서울·부산 자동 추천은 예시 데이터예요.';
   $('scan').hidden=$('noteField').hidden=!statusInfo.claude;
   $('mode').textContent=statusInfo.claude?'예약 캡처 인식과 Claude 일정 생성을 선택할 수 있어요.':'글과 영상의 챕터, 상호와 주소를 찾아요. 공개 본문을 읽을 수 없을 때는 글을 붙여넣어 주세요.';
+  await listTrips();
   let id;
   try {id=sessionStorage.getItem('planpick.trip');}catch{return;}
   if(!id) return;

@@ -95,6 +95,93 @@ public class TripService {
         this.factCheck = factCheck;
     }
 
+    private TripStore store;
+
+    /** 저장소를 붙이고 저장된 여행을 불러온다. 읽지 못한 파일은 건너뛰되 지우지 않는다. */
+    public int useStore(TripStore store) {
+        this.store = store;
+        if (store == null) return 0;
+        int loaded = 0;
+        for (TripSnapshot snap : store.loadAll()) {
+            try {
+                trips.putIfAbsent(snap.id(), TripSession.restore(snap, places));
+                loaded++;
+            } catch (RuntimeException e) {
+                org.slf4j.LoggerFactory.getLogger(TripService.class)
+                        .warn("여행 {} 을 복원하지 못했어요: {}", snap.id(), e.toString());
+            }
+        }
+        return loaded;
+    }
+
+    public boolean persistent() {
+        return store != null;
+    }
+
+    private void persist(TripSession s) {
+        if (store == null) return;
+        TripSnapshot snap = s.snapshot();
+        if (store.save(snap)) s.updatedAt = snap.savedAt();
+    }
+
+    // ---------- 목록 · 복사 · 백업 ----------
+
+    public List<TripSnapshot.Summary> list() {
+        return trips.values().stream().map(s -> {
+                    synchronized (s) {
+                        return s.snapshot().summary(s.updatedAt);
+                    }
+                })
+                .sorted(java.util.Comparator.comparing(TripSnapshot.Summary::savedAt).reversed()).toList();
+    }
+
+    /** 원본은 그대로 두고 새 id 로 복제한다. 복사본은 확정과 여행 중 기록을 비운 상태로 시작한다. */
+    public Views.TripView copy(String id) {
+        TripSession source = session(id);
+        TripSnapshot snap;
+        synchronized (source) {
+            snap = source.snapshot();
+        }
+        TripSession s = TripSession.restore(snap.withId(UUID.randomUUID().toString(), java.time.Instant.now()), places);
+        if (s.status == TripSession.Status.CONFIRMED) s.status = TripSession.Status.PLANNED;
+        s.confirmedRun = null;
+        s.confirmedAt = null;
+        s.finished.clear();
+        s.skipped.clear();
+        trips.put(s.id, s);
+        synchronized (s) {
+            return view(s);
+        }
+    }
+
+    public String export(String id) throws java.io.IOException {
+        TripSession s = session(id);
+        synchronized (s) {
+            return (store != null ? store : new TripStore(java.nio.file.Path.of("."),
+                    new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules())).write(s.snapshot());
+        }
+    }
+
+    /** 백업 파일을 새 여행으로 들인다. 같은 id 가 있어도 덮어쓰지 않고 새 id 를 준다. */
+    public Views.TripView importTrip(String json) {
+        TripStore parser = store != null ? store : new TripStore(java.nio.file.Path.of("."),
+                new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
+        TripSnapshot snap;
+        try {
+            snap = parser.parse(json);
+        } catch (java.io.IOException e) {
+            throw new IllegalArgumentException("백업 파일 형식을 읽지 못했어요.");
+        }
+        if (snap.request() == null || snap.destination() == null) {
+            throw new IllegalArgumentException("여행 정보가 없는 백업 파일이에요.");
+        }
+        TripSession s = TripSession.restore(snap.withId(UUID.randomUUID().toString(), java.time.Instant.now()), places);
+        trips.put(s.id, s);
+        synchronized (s) {
+            return view(s);
+        }
+    }
+
     // ---------- 만들기 ----------
 
     public Views.TripView create(TripRequest request, MoveScenario scenario) {
@@ -862,6 +949,7 @@ public class TripService {
             if (skipped) {
                 s.skipped.computeIfAbsent(dayNo, key -> new LinkedHashSet<>()).add(placeId);
             }
+            persist(s);
             return next(id, dayNo, now, lat, lon);
         }
     }
@@ -872,6 +960,7 @@ public class TripService {
             next(id, dayNo, null, null, null);
             s.finishedOn(dayNo).clear();
             s.skipped.remove(dayNo);
+            persist(s);
             return next(id, dayNo, null, null, null);
         }
     }
@@ -926,12 +1015,15 @@ public class TripService {
     private TripSession session(String id) {
         TripSession s = trips.get(id);
         if (s == null) {
-            throw new NotFoundException("여행을 찾을 수 없습니다. 서버를 다시 켜면 메모리 데이터가 사라져요.");
+            throw new NotFoundException(store == null
+                    ? "여행을 찾을 수 없습니다. 저장 폴더가 꺼져 있어 서버를 다시 켜면 여행이 사라져요."
+                    : "여행을 찾을 수 없습니다. 목록에서 다시 골라 주세요.");
         }
         return s;
     }
 
     Views.TripView view(TripSession s) {
+        persist(s);
         PlanningContext ctx = context(s);
         Views.PlanView plan = s.lastRun == null ? null : planView(s, s.lastRun);
         Views.ConstraintView cv = constraintsView(ctx);

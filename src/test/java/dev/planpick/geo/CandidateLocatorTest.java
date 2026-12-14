@@ -213,4 +213,37 @@ class CandidateLocatorTest {
         assertThat(locations).hasSize(1);
         assertThat(locations.getFirst().approximate()).isTrue();
     }
+
+    @Test
+    void splitBranchNamesMatchTheCatalogBranchColumnAndRejectOtherBranches() {
+        client.catalog = """
+                {"rows":[
+                  {"row":{"상호명":"솔바람국수","지점명":"미포본점","도로명주소":"부산광역시 해운대구 달맞이길 1","위도":35.158,"경도":129.17}},
+                  {"row":{"상호명":"솔바람국수","지점명":"서면점","도로명주소":"부산광역시 부산진구 중앙대로 2","위도":35.157,"경도":129.06}}
+                ]}""";
+        assertThat(lookup("솔바람국수 미포본점")).singleElement()
+                .satisfies(p -> assertThat(p.address()).contains("달맞이길 1"));
+        assertThat(lookup("솔바람국수 서면")).singleElement()
+                .satisfies(p -> assertThat(p.address()).contains("중앙대로 2"));
+    }
+
+    @Test
+    void sameNameInAnotherCityIsNeverOffered() {
+        client.catalog = """
+                {"rows":[
+                  {"row":{"상호명":"달빛밀면","도로명주소":"경상남도 김해시 가야로 3","위도":35.23,"경도":128.88}},
+                  {"row":{"상호명":"달빛밀면","도로명주소":"서울특별시 중구 을지로 3","위도":37.56,"경도":126.99}}
+                ]}""";
+        assertThat(lookup("달빛밀면")).isEmpty();
+    }
+
+    @Test
+    void addressOutsideTheDestinationIsStillLocatedByItsOwnRoadAddress() {
+        client.map = """
+                {"features":[{"properties":{"countrycode":"KR","name":"","street":"가야로181번길","housenumber":"5-6",
+                    "city":"김해시","state":"경상남도"},"geometry":{"coordinates":[128.88,35.23]}}]}""";
+        var found = locator.locate("가상쭈꾸미", "경남 김해시 가야로181번길 5-6 1층", "부산", "KR", 35.156, 129.142);
+        assertThat(found).isNotEmpty();
+        assertThat(found.getFirst().lat()).isEqualTo(35.23);
+    }
 }

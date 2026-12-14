@@ -30,3 +30,8 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+// 테스트는 기본으로 디스크에 여행을 쓰지 않는다. 저장소 테스트는 임시 폴더를 직접 넘긴다.
+tasks.named('test') {
+    systemProperty 'planpick.store.dir', ''
+}

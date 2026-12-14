@@ -1,0 +1,51 @@
+package dev.planpick.trip;
+
+import dev.planpick.agent.AgentRunResult;
+import dev.planpick.booking.Booking;
+import dev.planpick.domain.GeoPoint;
+import dev.planpick.domain.Place;
+import dev.planpick.domain.TripRequest;
+import dev.planpick.domain.WeatherDay;
+import dev.planpick.factcheck.FactCheckResult;
+import dev.planpick.route.MoveScenario;
+import dev.planpick.sns.Candidate;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** 디스크에 남기는 여행 한 건. 필드를 지우거나 이름을 바꾸면 version 을 올리고 읽기 쪽에서 옛 형식을 받는다. */
+public record TripSnapshot(int version, String id, Instant savedAt, TripRequest request, Destination destination,
+                           long revision, MoveScenario scenario, List<Candidate> candidates,
+                           Map<String, Views.Lookup> locations, Views.ManualDraft manual,
+                           List<Views.SourceLog> sources, List<Booking> bookings, GeoPoint lodging, String lodgingName,
+                           Map<LocalDate, WeatherDay> weather, AgentRunResult lastRun, TripSession.Status status,
+                           AgentRunResult confirmedRun, LocalDateTime confirmedAt,
+                           Map<String, FactCheckResult> factChecks, Map<Integer, Set<String>> finished,
+                           Map<Integer, Set<String>> skipped, List<Place> ownPlaces) {
+    public static final int CURRENT = 1;
+
+    /** 목록 화면용 요약. */
+    public record Summary(String id, String city, String countryCode, LocalDate startDate, LocalDate endDate,
+                          String lodgingName, String status, int candidates, Instant savedAt) {}
+
+    Summary summary(Instant updatedAt) {
+        return new Summary(id, request.city(), destination.countryCode(), request.startDate(), request.startDate().plusDays(request.days() - 1),
+                lodgingName, status.name(), candidates == null ? 0 : candidates.size(), updatedAt);
+    }
+
+    TripSnapshot withoutSavedAt() {
+        return new TripSnapshot(version, id, null, request, destination, revision, scenario, candidates, locations,
+                manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
+                factChecks, finished, skipped, ownPlaces);
+    }
+
+    TripSnapshot withId(String newId, Instant at) {
+        return new TripSnapshot(version, newId, at, request, destination, revision, scenario, candidates, locations,
+                manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
+                factChecks, finished, skipped, ownPlaces);
+    }
+}

@@ -82,14 +82,23 @@ public class AppConfig {
     public TripService tripService(PlaceProvider places, WeatherProvider weather, SourceReader reader,
                                    ClaudeGateway gateway, PlanPickProperties props, UsageTally sideUsage,
                                    PlannerAgent agent, BaselinePlanner baseline, ItineraryValidator validator,
-                                   TravelEstimator estimator, WebFactChecker web, CandidateLookups lookups) {
+                                   TravelEstimator estimator, WebFactChecker web, CandidateLookups lookups,
+                                   com.fasterxml.jackson.databind.ObjectMapper mapper) {
         PlaceExtractor claude = new ClaudePlaceExtractor(gateway, props, sideUsage);
         PlaceExtractor dictionary = new DictionaryPlaceExtractor(places);
         BookingReader bookingReader = new BookingReader(gateway, props, sideUsage);
-        return new TripService(places, weather, reader,
+        TripService service = new TripService(places, weather, reader,
                 () -> gateway.available() ? claude : dictionary,
                 new CandidateResolver(places),
                 () -> gateway.available() ? Optional.of(bookingReader) : Optional.empty(),
                 agent, baseline, validator, estimator, new FactCheckService(places, web), lookups);
+        // 비워 두면 메모리에만 둔다(테스트 기본값). 기본값은 실행 폴더의 data/trips.
+        String dir = System.getProperty("planpick.store.dir",
+                System.getenv().getOrDefault("PLANPICK_DATA_DIR", "data/trips"));
+        if (!dir.isBlank()) {
+            int loaded = service.useStore(new dev.planpick.trip.TripStore(java.nio.file.Path.of(dir), mapper));
+            org.slf4j.LoggerFactory.getLogger(AppConfig.class).info("저장된 여행 {}건을 {} 에서 불러왔어요", loaded, dir);
+        }
+        return service;
     }
 }
