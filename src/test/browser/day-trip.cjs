@@ -95,7 +95,7 @@ async function dayTrip(browser, viewport) {
   assert(await p.isVisible('#places'), '장소 화면으로 넘어가지 않음');
   const id = await addCatalog(p, ready);
   const picked = await p.innerText('#picked');
-  assert.match(picked, /도착역 부산역\(모의\)에서 출발/);
+  assert.match(picked, /도착역·공항 부산역\(모의\)에서 출발/);
   assert.match(picked, /센텀역\(모의\)에서 귀가/);
   assert.match(picked, /숙소 없음/);
   assert.equal(await p.locator('#sortCandidates option').first().textContent(), '출발 지점 가까운 순');
@@ -119,7 +119,7 @@ async function dayTrip(browser, viewport) {
   await ready();
   assert((await d.suggestedFilename()).endsWith('.png'));
   const sketch = (await p.evaluate(() => window.sketchText)).join(' | ');
-  assert.match(sketch, /출발 위치 출발 {2}· {2}\d곳 방문 {2}· {2}센텀역\(모의\) 도착/, sketch.slice(0, 300));
+  assert.match(sketch, /부산역\(모의\) 출발 {2}· {2}\d곳 방문 {2}· {2}센텀역\(모의\) 도착/, sketch.slice(0, 300));
   assert.doesNotMatch(sketch, /숙소 복귀/);
   if (await p.isVisible('#imageDialog')) await p.keyboard.press('Escape');
   await click('#confirm');

@@ -42,6 +42,8 @@ const path = require('node:path');
     const name = d.suggestedFilename();
     assert(name.toLowerCase().endsWith(path.extname(file)), name);
     const bytes = fs.readFileSync(output);
+    // SAVE_DIR을 주면 받은 파일을 남겨 직접 열어 볼 수 있다.
+    if (process.env.SAVE_DIR) fs.copyFileSync(output, path.join(process.env.SAVE_DIR, name));
     assert(bytes.length > 1000, '저장 용량 오류 ' + name);
     if (file.endsWith('.png')) {
       assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
