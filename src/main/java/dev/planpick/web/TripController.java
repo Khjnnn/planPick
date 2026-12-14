@@ -123,7 +123,13 @@ public class TripController {
 
     @PutMapping("/trips/{id}/scenario")
     public Views.TripView scenario(@PathVariable String id, @RequestBody Map<String, String> body) {
-        return trips.setScenario(id, MoveScenario.valueOf(body.getOrDefault("scenario", "BALANCED")));
+        MoveScenario scenario;
+        try {
+            scenario = MoveScenario.valueOf(body.getOrDefault("scenario", "BALANCED"));
+        } catch (IllegalArgumentException | NullPointerException e) {
+            throw new IllegalArgumentException("이동 방식을 목록에서 다시 골라 주세요.");
+        }
+        return trips.setScenario(id, scenario);
     }
 
     public record SourceRequest(String url, String pastedText) {

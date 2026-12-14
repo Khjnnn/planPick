@@ -175,6 +175,17 @@ public class TripService {
         if (snap.request() == null || snap.destination() == null) {
             throw new IllegalArgumentException("여행 정보가 없는 백업 파일이에요.");
         }
+        // 손으로 고친 백업이 저장소에 들어가 나중에 일정 계산을 깨지 않도록 기본 값을 먼저 확인한다.
+        Destination d = snap.destination();
+        if (d.countryCode() == null || !d.countryCode().matches("[A-Z]{2}") || d.lat() == null || d.lon() == null) {
+            throw new IllegalArgumentException("백업 파일의 여행지 정보가 올바르지 않아요.");
+        }
+        d.zone();
+        d.center();
+        var r = snap.request();
+        if (r.startDate() == null || r.days() < 1 || r.days() > 7 || !r.dayStart().isBefore(r.dayEnd())) {
+            throw new IllegalArgumentException("백업 파일의 여행 날짜 정보가 올바르지 않아요.");
+        }
         TripSession s = TripSession.restore(snap.withId(UUID.randomUUID().toString(), java.time.Instant.now()), places);
         trips.put(s.id, s);
         synchronized (s) {
@@ -417,7 +428,7 @@ public class TripService {
         } catch (RuntimeException e) {
             synchronized (s) {
                 s.checkRevision(revision);
-                s.sources.add(new Views.SourceLog(url, "", "", "", 0, "", e.getMessage()));
+                logSource(s, new Views.SourceLog(url, "", "", "", 0, "", e.getMessage()));
                 return view(s);
             }
         }
@@ -445,9 +456,18 @@ public class TripService {
             lookups.enqueue(s);
             String note = text.text().isBlank() ? "본문을 읽지 못했어요. 글이나 자막을 붙여넣어 주세요. " + text.note()
                     : text.note();
-            s.sources.add(new Views.SourceLog(text.url(), text.platform(), text.title(), ex.name(),
+            logSource(s, new Views.SourceLog(text.url(), text.platform(), text.title(), ex.name(),
                     found.places.size(), note, error));
             return view(s);
+        }
+    }
+
+    /** 같은 링크를 다시 넣어도 기록이 쌓이지 않게 같은 결과는 한 줄로 두고, 최근 30건만 보관한다. */
+    private static void logSource(TripSession s, Views.SourceLog log) {
+        s.sources.remove(log);
+        s.sources.add(log);
+        while (s.sources.size() > 30) {
+            s.sources.removeFirst();
         }
     }
 

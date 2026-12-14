@@ -42,10 +42,20 @@ async function api(path, method='GET', body) {
     init.headers={'Content-Type':'application/json'};
     init.body=JSON.stringify(body);
   }
-  let res;
-  try { res=await fetch('/api'+path,init); }
-  catch { throw new Error('서버에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요.'); }
-  const data=await res.json().catch(()=>null);
+  // 연결이 멈추면 화면이 계속 잠겨 있으므로 시간을 정해 끊는다. AI 일정·자료 분석은 오래 걸릴 수 있어 넉넉히 둔다.
+  const slow=/\/(plan|fact-check|sources|bookings)/.test(path);
+  const control=new AbortController();
+  const timer=setTimeout(()=>control.abort(), slow?300000:60000);
+  init.signal=control.signal;
+  let res, data;
+  try {
+    res=await fetch('/api'+path,init);
+    data=await res.json().catch(()=>null);
+  } catch {
+    throw new Error(control.signal.aborted
+      ? '응답이 너무 오래 걸려 기다리기를 멈췄어요. 잠시 뒤 새로고침해서 결과를 확인해 주세요.'
+      : '서버에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요.');
+  } finally { clearTimeout(timer); }
   if (!res.ok || !data) {
     const error=new Error(data?.error || '요청을 처리하지 못했어요. 다시 시도해 주세요.');
     error.status=res.status;

@@ -45,6 +45,11 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
         if (checkIn != null && checkOut != null && !checkOut.isAfter(checkIn)) {
             throw new IllegalArgumentException("체크아웃은 체크인 이후로 입력해 주세요.");
         }
+        // 다른 날짜의 예약을 붙여 넣은 경우를 막는다. 전날 밤 체크인처럼 일부만 겹치는 숙박은 허용한다.
+        if ((checkIn != null && checkIn.toLocalDate().isAfter(departure.toLocalDate()))
+                || (checkOut != null && checkOut.toLocalDate().isBefore(arrival.toLocalDate()))) {
+            throw new IllegalArgumentException("숙소 체크인·체크아웃 날짜가 여행 기간과 겹치지 않아요. 숙소 예약 날짜를 확인해 주세요.");
+        }
         TravelConstraints bounds = new TravelConstraints(arrival, departure, null, lodgingName, arrivalMode, departureMode);
         boolean usable = trip.startDate().datesUntil(trip.endDate().plusDays(1)).anyMatch(date -> {
             LocalTime start = bounds.earliestStart(date, trip.dayStart());
