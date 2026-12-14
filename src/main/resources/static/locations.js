@@ -399,13 +399,22 @@ function pointName(c,p){
   const compact=s=>s.replace(/\s+/g,'').toLowerCase();
   return !name.includes('도로 위치')&&compact(name).includes(compact(c.name))?name:c.name;
 }
+// 링크에서 뽑힌 같은 이름의 후보가 아직 위치 없이 남아 있으면, 지도 검색으로 고른 위치를 그 후보에 붙인다.
+// 따로 새 장소를 만들면 후보 목록과 일정이 서로 다른 항목을 가리키게 된다.
+function sameNameCandidate(p){
+  const compact=s=>(s||'').replace(/[\s·()\[\]\-_.,]/g,'').toLowerCase();
+  const name=compact(p.name);
+  if(name.length<2) return null;
+  const open=trip.candidates.filter(c=>!c.placeId&&c.sources?.length&&compact(c.name)===name);
+  return open.length===1?open[0]:null;
+}
 function saveMapResult(p,needsReview,choices=[]){
-  const c=resolving;
-  const type=c?val('category'):guessCategory(p);
+  const c=resolving||sameNameCandidate(p), form=!!resolving;
+  const type=form?val('category'):Object.hasOwn(category,c?.category)?c.category:guessCategory(p);
   savePin({name:pointName(c,p),category:type,lat:p.lat,lon:p.lon,
     address:(p.source==='Wikipedia'?'':locationAddress(c,p)).slice(0,300),
-    indoor:c?$('indoor').checked:['FOOD','CAFE','CULTURE','SHOPPING'].includes(type),
-    minutes:c?($('stay').disabled?c.minutes:+val('stay')):p.stayMinutes||60,candidateId:c?.id,editLocation:!!c?.placeId,
+    indoor:form?$('indoor').checked:['FOOD','CAFE','CULTURE','SHOPPING'].includes(type),
+    minutes:form?($('stay').disabled?c.minutes:+val('stay')):c?.minutes||p.stayMinutes||60,candidateId:c?.id,editLocation:!!c?.placeId,
     needsReview:!c?.placeId&&needsReview},choices);
 }
 function nearbyPlaces() {

@@ -60,6 +60,11 @@ public final class AreaNames {
     private AreaNames() {
     }
 
+    /** 시도·시군구 이름 그 자체인지(접미사 없는 형태). 두 글자 이상만 본다. */
+    static boolean isArea(String token) {
+        return token != null && token.length() >= 2 && NAMES.contains(token);
+    }
+
     /** 상호 끝에 붙은 행정구역 이름. 없으면 빈 문자열. 남는 상호가 두 글자 미만이면 떼지 않는다. */
     static String trailingArea(String text) {
         for (String name : LONGEST_FIRST) {

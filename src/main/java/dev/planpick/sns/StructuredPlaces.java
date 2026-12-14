@@ -55,6 +55,26 @@ public final class StructuredPlaces {
     private static final Pattern HOTEL = Pattern.compile(
             "호텔|리조트|게스트하우스|호스텔|하얏트|메리어트|힐튼|쉐라톤|노보텔|hotel|resort|hostel");
 
+    // 번지 없이 동네까지만 적은 위치 줄. "福岡市中央区天神", "부산 해운대구 중동" 같은 형태는 상호가 아니라 위치다.
+    private static final Pattern JP_LOCALITY = Pattern.compile(
+            "^(?:[\\p{IsHan}\\p{IsKatakana}ー]{1,6}[都道府県])?[\\p{IsHan}\\p{IsKatakana}ー]{1,8}[市区町郡]"
+                    + "(?:[\\p{IsHan}\\p{IsKatakana}ー]{1,6}[区町村])?[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー0-9０-９]{0,10}$");
+    private static final Pattern KR_ADMIN = Pattern.compile("[가-힣]{1,7}(?:특별자치시|특별자치도|특별시|광역시|도|시|군|구|동|읍|면|리|가)");
+
+    static boolean looksLikeLocality(String value) {
+        String v = value == null ? "" : value.strip().replaceAll("[,、]", " ").replaceAll("\\s+", " ");
+        if (v.isEmpty() || v.length() > 40) return false;
+        if (JP_LOCALITY.matcher(v.replace(" ", "")).matches()) return true;
+        String[] tokens = v.split(" ");
+        if (tokens.length < 2 || tokens.length > 5) return false;
+        int admin = 0;
+        for (String t : tokens) {
+            if (KR_ADMIN.matcher(t).matches() || AreaNames.isArea(t)) admin++;
+            else return false;
+        }
+        return admin >= 2;
+    }
+
     private StructuredPlaces() {
     }
 
@@ -152,6 +172,7 @@ public final class StructuredPlaces {
                 continue;
             }
             if (!PROMPT.matcher(name).find() && !ADDRESS_LABEL.matcher(name).matches() && !ADDRESS.matcher(name).find()
+                    && !looksLikeLocality(name)
                     && !HOURS.matcher(name).matches() && !PlaceHighlights.isHintLabel(name)) {
                 headings.add(new Heading(i, name, "", -1));
             }
@@ -163,7 +184,8 @@ public final class StructuredPlaces {
         for (int i = index; i < Math.min(lines.size(), index + 4); i++) {
             String line = lines.get(i);
             if (i > index && NUMBERED.matcher(line).matches()) break;
-            if (MAP.matcher(line).find() || ADDRESS.matcher(LABEL.matcher(line).replaceFirst("")).find()
+            String value = LABEL.matcher(line).replaceFirst("");
+            if (MAP.matcher(line).find() || ADDRESS.matcher(value).find() || i > index && looksLikeLocality(value)
                     || ADDRESS_LABEL.matcher(line).matches() || line.contains("추천 메뉴")) return true;
         }
         return false;
@@ -225,7 +247,8 @@ public final class StructuredPlaces {
                 hours = time.group(1);
             } else if (addr.matches()) {
                 address = addr.group(2);
-            } else if (address.isEmpty() && ADDRESS.matcher(value).find() && value.length() <= 180) {
+            } else if (address.isEmpty() && (ADDRESS.matcher(value).find() && value.length() <= 180
+                    || looksLikeLocality(value))) {
                 address = value;
             } else {
                 content.add(value);

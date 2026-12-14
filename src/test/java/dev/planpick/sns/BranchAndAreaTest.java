@@ -48,4 +48,24 @@ class BranchAndAreaTest {
         assertThat(places.stream().filter(p -> p.name.equals("행복순두부 본점")).findFirst().orElseThrow().reason)
                 .doesNotContain("확인 필요");
     }
+
+    @Test
+    void pinLineWithOnlyANeighbourhoodIsTheAddressNotThePlace() {
+        var text = new SourceText("https://example.com/p", "INSTAGRAM", "후쿠오카 라멘",
+                "후쿠오카 라멘 추천\n\n1. 가상라멘\n📍 福岡市中央区天神\n돈코츠가 진해요\n\n2. 카페 소라\n📍 부산 해운대구 중동\n", "");
+        var places = StructuredPlaces.combine(text, new ExtractedPlaces()).places;
+        assertThat(places).extracting(p -> p.name).containsExactly("가상라멘", "카페 소라");
+        assertThat(places).extracting(p -> p.areaHint).containsExactly("福岡市中央区天神", "부산 해운대구 중동");
+    }
+
+    @Test
+    void localityDetectorKeepsRealNames() {
+        assertThat(StructuredPlaces.looksLikeLocality("福岡市中央区天神")).isTrue();
+        assertThat(StructuredPlaces.looksLikeLocality("福岡県福岡市博多区")).isTrue();
+        assertThat(StructuredPlaces.looksLikeLocality("부산 해운대구 중동")).isTrue();
+        assertThat(StructuredPlaces.looksLikeLocality("ラーメン一番")).isFalse();
+        assertThat(StructuredPlaces.looksLikeLocality("一蘭 天神店")).isFalse();
+        assertThat(StructuredPlaces.looksLikeLocality("해운대 암소갈비")).isFalse();
+        assertThat(StructuredPlaces.looksLikeLocality("전주 한옥마을")).isFalse();
+    }
 }
