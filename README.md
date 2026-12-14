@@ -69,6 +69,12 @@ YouTube 추출에는 Node.js 또는 Deno 같은 JavaScript 실행기도 준비�
 기본 플래너와 공개 글의 상호·주소, 영상 챕터 추출은 Claude 키 없이 사용할 수 있습니다. Claude를 설정하면 예약 캡처 인식과
 후보 추출이 활성화되고 일정 생성 방식에서도 선택할 수 있습니다. 외부 API 사용에 따라 요금이 발생할 수 있습니다.
 
+### 여행 저장 위치
+
+여행은 `data/trips/`에 여행마다 JSON 파일 하나로 저장되어 서버를 다시 켜도 남습니다. 덮어쓰기 전 이전 파일을 `backups/`에 여행당 5개까지 보관하며, 읽지 못한 파일은 지우지 않고 건너뜁니다.
+다른 폴더를 쓰려면 `PLANPICK_DATA_DIR` 환경 변수나 `-Dplanpick.store.dir=경로`를 지정합니다. 빈 값을 주면 저장하지 않습니다.
+이 앱은 한 사람이 자기 컴퓨터에서 쓰는 것을 전제로 하며 로그인과 접근 제어가 없습니다. 외부에 열 때는 `--server.address=127.0.0.1`로 묶거나 앞단에 인증을 두세요.
+
 ### 지도 연결과 환경 변수
 
 [카카오·Google 지도 키 발급과 연결 방법](docs/MAPS.md)에 따라 [.env.example](.env.example)을 프로젝트 루트의 `.env`로 복사해 사용하세요. 네 키를 설정하고 서버를 다시 실행하면 숙소, 장소 검색, 주변 명소, 링크 후보 위치와 일정 지도에 적용됩니다. 도움말에서 키 설정 여부를 볼 수 있습니다.
@@ -113,6 +119,8 @@ API 확인 자료와 유튜브 수집 제약은 [docs/API_INTEGRATIONS.md](docs/
 [최근 평가](eval-results.md)에서 기본 플래너는 일정 시나리오 6개를 모두 통과했습니다.
 사전 매칭은 부정적인 언급이나 방문하지 못한 곳도 후보로 찾습니다. 글을 읽고 꼭 갈 곳을 직접 선택하세요.
 [검증 기록](docs/VERIFICATION.md)에 브라우저 흐름과 주의점을 정리했습니다.
+링크 추출 정확도는 `./gradlew test` 실행 후 `build/reports/extraction-accuracy.md`에 기록됩니다(정답셋: `src/test/resources/accuracy/`).
+이동 시간 계산과 길찾기 API 비용은 [이동 시간 비용 검토](docs/TRAVEL_TIME_COST.md)를 참고하세요.
 
 ## API
 
@@ -121,7 +129,11 @@ API 확인 자료와 유튜브 수집 제약은 [docs/API_INTEGRATIONS.md](docs/
 | GET | `/api/maps/config` | 브라우저 지도 키와 장소 검색 설정 여부. 서버 키는 제외 |
 | GET | `/api/geo/search?q=&kind=&country=&lat=&lon=` | 도시(city), 주소(address), 장소(place) 검색. 국내 KR, 해외 WORLD 또는 국가 코드. 기준 좌표는 선택 사항 |
 | GET | `/api/geo/nearby?lat=&lon=&country=` | 숙소 5km 안의 카카오·Google 명소, 검색할 수 없으면 위키백과 |
-| GET | `/api/status` | Claude 설정 여부와 실제 장소 출처 |
+| GET | `/api/status` | Claude 설정 여부, 실제 장소 출처, 여행 파일 저장 여부(`saved`) |
+| GET | `/api/trips` | 저장된 여행 목록(최근 수정순) |
+| POST | `/api/trips/{id}/copy` | 여행 복사. 확정 상태와 여행 중 진행은 비우고 새 ID 발급 |
+| GET | `/api/trips/{id}/backup.json` | 여행 백업 파일 내려받기 |
+| POST | `/api/trips/import` | 백업 파일로 새 여행 만들기. 기존 여행은 바꾸지 않음 |
 | POST | `/api/trips/booked` | 왕복 교통편 시각과 숙소를 한 번에 저장 |
 | PUT | `/api/trips/{id}/reservations` | 같은 도시의 예약·여행 조건 교체. 선택 유지, 이전 일정 무효화 |
 | POST | `/api/bookings/preview` | 예약 캡처에서 입력값 미리 읽기 |
