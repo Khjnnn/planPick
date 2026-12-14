@@ -17,6 +17,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -180,16 +181,29 @@ public class BaselinePlanner {
     private Map<LocalDate, Schedule> exhaustive(PlanningContext ctx, Map<LocalDate, Schedule> routes,
                                                 Map<String, List<LocalDate>> available, List<String> priority) {
         List<String> ids = priority.stream().filter(available::containsKey).toList();
+        if (ids.isEmpty()) {
+            return routes;
+        }
+        if (routes.size() == 1 && ids.size() <= SINGLE_DAY_LIMIT) {
+            LocalDate date = routes.keySet().iterator().next();
+            Schedule day = bestDay(ctx, date, ids);
+            if (day != null) {
+                Map<LocalDate, Schedule> result = new LinkedHashMap<>();
+                result.put(date, day);
+                return better(result, routes, priority) ? result : routes;
+            }
+        }
         int placed = placedIds(routes).size();
-        if (ids.size() > EXHAUSTIVE_LIMIT || placed >= ids.size()) {
+        if (ids.size() > EXHAUSTIVE_LIMIT) {
             return routes;
         }
         int[] budget = {EXHAUSTIVE_BUDGET};
-        for (int k = ids.size(); k > placed; k--) {
+        // 같은 수를 담는 조합도 비교해야 먼저 고른 장소를 빼고 늦게 고른 장소를 담는 배치를 바로잡을 수 있다.
+        for (int k = ids.size(); k >= placed && k > 0; k--) {
             Map<LocalDate, Schedule> best = null;
             for (List<String> subset : combinations(ids, k)) {
                 if (budget[0]-- <= 0) {
-                    return best == null ? routes : best;
+                    return best != null && better(best, routes, priority) ? best : routes;
                 }
                 Map<LocalDate, Schedule> built = build(ctx, routes.keySet(), subset, available);
                 if (built != null && (best == null || better(built, best, priority))) {
@@ -197,10 +211,159 @@ public class BaselinePlanner {
                 }
             }
             if (best != null) {
-                return best;
+                return better(best, routes, priority) ? best : routes;
             }
         }
         return routes;
+    }
+
+    /** 하루 일정이면 이 수까지 고른 장소의 조합과 방문 순서를 함께 모두 확인한다. */
+    private static final int SINGLE_DAY_LIMIT = 12;
+    /** 하루 탐색에서 만들 수 있는 중간 상태 상한. 넘으면 기존 방식 결과를 쓴다. */
+    private static final int SINGLE_DAY_STATE_BUDGET = 400_000;
+
+    /**
+     * 하루 일정에서 담을 장소와 순서를 함께 고른다. 같은 장소 집합을 같은 곳에서 끝낸 상태 중 더 늦게 끝나고
+     * 더 많이 이동한 상태는 버린다. 일찍 도착해서 나빠지는 경우가 없으므로 결과는 전수 확인과 같다.
+     * 이동 시간은 장소 쌍마다 한 번만 계산한다. 비교 기준은 담은 수, 먼저 고른 장소, 이동 시간 순서다.
+     */
+    private Schedule bestDay(PlanningContext ctx, LocalDate date, List<String> ids) {
+        int n = ids.size();
+        Place[] places = new Place[n];
+        for (int i = 0; i < n; i++) {
+            places[i] = ctx.place(ids.get(i)).orElseThrow();
+        }
+        var scenario = ItineraryValidator.scenario(ctx, ctx.weather().get(date));
+        GeoPoint base = ctx.constraints().lodging();
+        GeoPoint finish = ctx.constraints().returnPoint(date);
+        int[] from = new int[n];
+        int[] back = new int[n];
+        int[][] between = new int[n][n];
+        for (int i = 0; i < n; i++) {
+            Place p = places[i];
+            from[i] = base == null ? 0 : estimator.estimate("prev", base, p.id(), p.point(), scenario).recommended().minutes();
+            back[i] = finish == null ? 0 : estimator.estimate(p.id(), p.point(), ctx.constraints().returnId(date), finish,
+                    scenario).recommended().minutes();
+            for (int j = 0; j < n; j++) {
+                if (i != j) {
+                    between[i][j] = estimator.estimate("prev", p.point(), places[j].id(), places[j].point(), scenario)
+                            .recommended().minutes();
+                }
+            }
+        }
+        int dayStart = (ctx.windowStart(date).toSecondOfDay() + 59) / 60;
+        int end = ctx.windowEnd(date).toSecondOfDay() / 60;
+        Map<Long, List<DayState>> seen = new HashMap<>();
+        List<DayState> layer = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            DayState s = step(date, places[i], i, dayStart + from[i], from[i], end, 0, null);
+            if (s != null && keep(seen, s)) {
+                layer.add(s);
+            }
+        }
+        int states = layer.size();
+        DayState[] bestFor = new DayState[1 << n];
+        int[] bestTravel = new int[1 << n];
+        while (!layer.isEmpty()) {
+            List<DayState> next = new ArrayList<>();
+            for (DayState s : layer) {
+                if (s.dominated) {
+                    continue;
+                }
+                if (s.time + back[s.last] <= end) {
+                    int total = s.travel + back[s.last];
+                    if (bestFor[s.mask] == null || total < bestTravel[s.mask]) {
+                        bestFor[s.mask] = s;
+                        bestTravel[s.mask] = total;
+                    }
+                }
+                for (int j = 0; j < n; j++) {
+                    if ((s.mask >> j & 1) == 1) {
+                        continue;
+                    }
+                    int t = between[s.last][j];
+                    DayState ns = step(date, places[j], j, s.time + t, s.travel + t, end, s.mask, s);
+                    if (ns != null && keep(seen, ns)) {
+                        next.add(ns);
+                        if (++states > SINGLE_DAY_STATE_BUDGET) {
+                            return null;
+                        }
+                    }
+                }
+            }
+            layer = next;
+        }
+        int best = -1;
+        for (int mask = 1; mask < bestFor.length; mask++) {
+            if (bestFor[mask] == null) {
+                continue;
+            }
+            if (best < 0 || betterMask(mask, bestTravel[mask], best, bestTravel[best], n)) {
+                best = mask;
+            }
+        }
+        if (best < 0) {
+            return null;
+        }
+        List<Visit> visits = new ArrayList<>();
+        for (DayState s = bestFor[best]; s != null; s = s.parent) {
+            visits.addFirst(new Visit(places[s.last], Slot.ANY));
+        }
+        return schedule(ctx, date, visits);
+    }
+
+    /** 앞쪽 비트가 먼저 고른 장소다. */
+    private static boolean betterMask(int a, int travelA, int b, int travelB, int n) {
+        if (Integer.bitCount(a) != Integer.bitCount(b)) {
+            return Integer.bitCount(a) > Integer.bitCount(b);
+        }
+        for (int i = 0; i < n; i++) {
+            if ((a >> i & 1) != (b >> i & 1)) {
+                return (a >> i & 1) == 1;
+            }
+        }
+        return travelA < travelB;
+    }
+
+    private static DayState step(LocalDate date, Place p, int index, int arrival, int travel, int end, int mask,
+                                 DayState parent) {
+        int start = startAt(date, p, Slot.ANY, arrival, end);
+        return start < 0 ? null : new DayState(mask | 1 << index, index, start + p.stayMinutes(), travel, parent);
+    }
+
+    /** 같은 장소 집합·같은 마지막 장소에서 끝 시각과 이동이 모두 나쁘지 않은 상태만 남긴다. */
+    private static boolean keep(Map<Long, List<DayState>> seen, DayState s) {
+        List<DayState> list = seen.computeIfAbsent(((long) s.mask << 5) | s.last, k -> new ArrayList<>());
+        for (DayState other : list) {
+            if (!other.dominated && other.time <= s.time && other.travel <= s.travel) {
+                return false;
+            }
+        }
+        for (DayState other : list) {
+            if (s.time <= other.time && s.travel <= other.travel) {
+                other.dominated = true;
+            }
+        }
+        list.removeIf(o -> o.dominated);
+        list.add(s);
+        return true;
+    }
+
+    private static final class DayState {
+        final int mask;
+        final int last;
+        final int time;
+        final int travel;
+        final DayState parent;
+        boolean dominated;
+
+        DayState(int mask, int last, int time, int travel, DayState parent) {
+            this.mask = mask;
+            this.last = last;
+            this.time = time;
+            this.travel = travel;
+            this.parent = parent;
+        }
     }
 
     /** 고른 순서, 가까운 길 순서, 넣을 날이 적은 순서로 넣어 보고 모두 넣은 첫 배치를 돌려준다. */
@@ -589,9 +752,6 @@ public class BaselinePlanner {
         for (int i = 0; i < visits.size(); i++) {
             Visit visit = visits.get(i);
             Place p = visit.place();
-            if (p.closedDays().contains(date.getDayOfWeek())) {
-                return null;
-            }
             int travel = previous == null ? 0 : estimator.estimate("prev", previous, p.id(), p.point(), scenario)
                     .recommended().minutes();
             // 숙소와 떨어진 동네를 하루에 보는 것은 허용하지만 추천 장소 사이의 장거리 횡단은 피한다.
@@ -600,29 +760,12 @@ public class BaselinePlanner {
                 return null;
             }
             total += travel;
-            int start = Math.max(time + travel, visit.slot().from);
-            if (p.hasOpeningHours() && !p.opens().equals(p.closes())) {
-                boolean earlyHours = p.opens().isAfter(p.closes())
-                        && start + p.stayMinutes() <= p.closes().toSecondOfDay() / 60;
-                if (!earlyHours) {
-                    start = Math.max(start, (p.opens().toSecondOfDay() + 59) / 60);
-                }
-            }
-            if (p.breakStart() != null && p.breakEnd() != null && start < p.breakEnd().toSecondOfDay() / 60
-                    && start + p.stayMinutes() > p.breakStart().toSecondOfDay() / 60) {
-                start = p.breakEnd().toSecondOfDay() / 60;
-            }
-            if (start < 24 * 60 && OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L))) {
-                return null;
-            }
-            if (start >= visit.slot().until || p.stayMinutes() > end - start) {
+            int start = startAt(date, p, visit.slot(), time + travel, end);
+            if (start < 0) {
                 return null;
             }
             time = start + p.stayMinutes();
             LocalTime arrival = LocalTime.ofSecondOfDay(start * 60L);
-            if (!ItineraryValidator.openDuring(p, arrival, LocalTime.ofSecondOfDay(time * 60L))) {
-                return null;
-            }
             stops.add(new ItineraryDraft.Stop(p.id(), arrival.toString(), p.stayMinutes(), visit.slot().label));
             previous = p.point();
         }
@@ -635,6 +778,39 @@ public class BaselinePlanner {
             total += back;
         }
         return new Schedule(date, visits, stops, total);
+    }
+
+    /**
+     * 도착한 뒤 실제로 머물기 시작하는 시각(분). 휴무, 운영 시간, 브레이크 타임, 마지막 주문, 시간대,
+     * 귀가 전 마감을 확인하고 들를 수 없으면 -1을 돌려준다. 일찍 도착해서 늦게 시작하는 경우는 없다.
+     */
+    private static int startAt(LocalDate date, Place p, Slot slot, int arrival, int end) {
+        if (p.closedDays().contains(date.getDayOfWeek())) {
+            return -1;
+        }
+        int start = Math.max(arrival, slot.from);
+        if (p.hasOpeningHours() && !p.opens().equals(p.closes())) {
+            boolean earlyHours = p.opens().isAfter(p.closes())
+                    && start + p.stayMinutes() <= p.closes().toSecondOfDay() / 60;
+            if (!earlyHours) {
+                start = Math.max(start, (p.opens().toSecondOfDay() + 59) / 60);
+            }
+        }
+        if (p.breakStart() != null && p.breakEnd() != null && start < p.breakEnd().toSecondOfDay() / 60
+                && start + p.stayMinutes() > p.breakStart().toSecondOfDay() / 60) {
+            start = p.breakEnd().toSecondOfDay() / 60;
+        }
+        if (start < 24 * 60 && OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L))) {
+            return -1;
+        }
+        if (start >= slot.until || p.stayMinutes() > end - start) {
+            return -1;
+        }
+        int leave = start + p.stayMinutes();
+        if (!ItineraryValidator.openDuring(p, LocalTime.ofSecondOfDay(start * 60L), LocalTime.ofSecondOfDay(leave * 60L))) {
+            return -1;
+        }
+        return start;
     }
 
     private static boolean rainy(PlanningContext ctx, LocalDate date) {
