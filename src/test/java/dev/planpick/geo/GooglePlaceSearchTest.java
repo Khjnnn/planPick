@@ -130,4 +130,24 @@ class GooglePlaceSearchTest {
                     .isInstanceOf(IOException.class).hasMessageNotContaining(KEY).hasMessageNotContaining("private");
         }
     }
+
+    @Test
+    void repeatedSameSearchIsNotSentTwice() throws Exception {
+        response = "{\"places\":[]}";
+        google.search("가상 라멘", "JP", "place", 33.59, 130.40);
+        google.search("가상 라멘", "JP", "place", 33.59, 130.40);
+        assertThat(google.calls()).isEqualTo(1);
+        google.search("가상 카페", "JP", "place", 33.59, 130.40);
+        assertThat(google.calls()).isEqualTo(2);
+    }
+
+    @Test
+    void failedSearchIsNotRemembered() {
+        status = 500;
+        for (int i = 0; i < 2; i++) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> google.search("가상 식당", "JP", "place", null, null))
+                    .isInstanceOf(IOException.class);
+        }
+        assertThat(google.calls()).isEqualTo(2);
+    }
 }

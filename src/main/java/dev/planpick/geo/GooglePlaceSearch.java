@@ -74,7 +74,7 @@ public class GooglePlaceSearch {
             String address = q.replaceFirst("(?iu)[, ]+(?:suite|apt|room|floor|unit|#)\\s*[\\p{L}\\d-]+.*$", "");
             if (address.isBlank()) return List.of();
             var request = HttpRequest.newBuilder(URI.create(ADDRESS + encode(address) + "?regionCode=" + country));
-            return fetch(request, country, true);
+            return fetch(request, country, true, "address|" + country + "|" + address);
         }
         if (!"place".equals(kind)) return List.of();
         ObjectNode body = mapper.createObjectNode().put("textQuery", q).put("regionCode", country)
@@ -106,12 +106,48 @@ public class GooglePlaceSearch {
     }
 
     private List<Location> places(String method, ObjectNode body, String country) throws IOException, InterruptedException {
+        byte[] json = mapper.writeValueAsBytes(body);
         var request = HttpRequest.newBuilder(URI.create(PLACES + method)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofByteArray(mapper.writeValueAsBytes(body)));
-        return fetch(request, country, false);
+                .POST(HttpRequest.BodyPublishers.ofByteArray(json));
+        return fetch(request, country, false, method + "|" + new String(json, java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    private List<Location> fetch(HttpRequest.Builder request, String country, boolean geocoding)
+    // 같은 검색을 짧은 시간에 반복하면(후보 다시 찾기, 같은 이름 재검색) 유료 호출을 다시 하지 않는다.
+    // 지도 제공자 약관을 고려해 결과는 메모리에만 10분 동안 둔다.
+    private static final long CACHE_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
+    private final java.util.LinkedHashMap<String, Cached> recent = new java.util.LinkedHashMap<>();
+    private record Cached(long at, List<Location> rows) {}
+    private int calls;
+
+    /** 실제로 Google에 보낸 요청 수(캐시 적중 제외). 비용 점검용. */
+    public synchronized int calls() {
+        return calls;
+    }
+
+    private synchronized List<Location> cached(String cacheKey) {
+        Cached hit = recent.get(cacheKey);
+        if (hit == null || System.nanoTime() - hit.at() > CACHE_NANOS) return null;
+        return hit.rows();
+    }
+
+    private synchronized void remember(String cacheKey, List<Location> rows) {
+        if (recent.size() >= 256) recent.pollFirstEntry();
+        recent.put(cacheKey, new Cached(System.nanoTime(), List.copyOf(rows)));
+    }
+
+    private List<Location> fetch(HttpRequest.Builder request, String country, boolean geocoding, String cacheKey)
+            throws IOException, InterruptedException {
+        List<Location> hit = cached(cacheKey);
+        if (hit != null) return hit;
+        synchronized (this) {
+            calls++;
+        }
+        List<Location> rows = fetchNow(request, country, geocoding);
+        remember(cacheKey, rows);
+        return rows;
+    }
+
+    private List<Location> fetchNow(HttpRequest.Builder request, String country, boolean geocoding)
             throws IOException, InterruptedException {
         JsonNode json;
         try {
