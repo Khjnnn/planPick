@@ -61,7 +61,7 @@ public record PlanningContext(
     }
 
     public Optional<Place> place(String id) {
-        if (TravelConstraints.LODGING_ID.equals(id)) {
+        if (TravelConstraints.LODGING_ID.equals(id) || TravelConstraints.FINISH_ID.equals(id)) {
             return Optional.empty();
         }
         return places.findById(id);
@@ -71,6 +71,9 @@ public record PlanningContext(
     public Optional<GeoPoint> point(String id) {
         if (TravelConstraints.LODGING_ID.equals(id)) {
             return Optional.ofNullable(constraints.lodging());
+        }
+        if (TravelConstraints.FINISH_ID.equals(id)) {
+            return Optional.ofNullable(constraints.finish());
         }
         return places.findById(id).map(Place::point);
     }

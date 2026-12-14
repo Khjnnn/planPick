@@ -170,6 +170,11 @@ public class PlannerTools {
         }
         String fixedStart = start.isEmpty() ? null : start;
         String end = TravelConstraints.LODGING_ID.equals(fixedStart) && points.size() > 1 ? fixedStart : null;
+        if (end != null && ctx.constraints().finish() != null) {
+            // 당일치기에서 다른 역으로 귀가하면 돌아가는 구간도 그 역까지로 잰다.
+            points.put(TravelConstraints.FINISH_ID, ctx.constraints().finish());
+            end = TravelConstraints.FINISH_ID;
+        }
         List<String> order = optimizer.order(points, fixedStart, end);
         List<Map<String, Object>> legs = new ArrayList<>();
         for (int i = 0; i + 1 < order.size(); i++) {

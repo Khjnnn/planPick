@@ -1,7 +1,8 @@
 'use strict';
 
 // 타일 없이 숙소와 방문지의 상대 위치를 그린다. 표시 거리는 도로 길이가 아닌 구간별 대권 거리의 합이다.
-function routeSketch(lodging,stops,width=960,height=440){
+// end 가 있으면 출발점으로 돌아오지 않고 그곳(다른 귀가 역 등)에서 끝난다.
+function routeSketch(lodging,stops,width=960,height=440,end=null){
   const canvas=document.createElement('canvas');
   canvas.width=width*2;
   canvas.height=height*2;
@@ -36,10 +37,14 @@ function routeSketch(lodging,stops,width=960,height=440){
       Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin((b.lon-a.lon)*rad/2)**2;
     return 2*R*Math.asin(Math.sqrt(Math.min(1,h)));
   }
+  const startLabel=lodging?.kind&&lodging.kind!=='LODGING'?'출':'숙';
+  const startName=startLabel==='숙'?'숙소':'출발 위치';
   const places=[lodging,...stops].map((p,i)=>({
-    lat:p?.lat,lon:p?.lon,label:i?String(p?.order??i):'숙',
-    name:String(p?.name||(i?'방문지':'숙소')).replace(/\s+/g,' ').trim(),color:i?blue:ink
+    lat:p?.lat,lon:p?.lon,label:i?String(p?.order??i):startLabel,
+    name:String(p?.name||(i?'방문지':startName)).replace(/\s+/g,' ').trim(),color:i?blue:ink
   }));
+  if(end&&stops.length) places.push({lat:end.lat,lon:end.lon,label:'끝',finish:true,
+    name:String(end.name||'도착 지점').replace(/\s+/g,' ').trim(),color:ink});
   ctx.fillStyle='#f1f6fe';
   ctx.fillRect(0,0,width,height);
   for(let y=55;y<height-48;y+=20) for(let x=20;x<width;x+=20) dot(x,y,1,'#d7e4f7');
@@ -48,9 +53,12 @@ function routeSketch(lodging,stops,width=960,height=440){
     text('좌표가 없는 장소가 있어 동선을 표시할 수 없어요.',width/2,height/2,muted,'center');
     return canvas;
   }
-  const route=places.concat(places[0]);
-  const total=places.reduce((sum,p,i)=>sum+distance(p,route[i+1]),0);
-  text(stops.length?'숙소 출발  ·  '+stops.length+'곳 방문  ·  숙소 복귀':'숙소 위치',24,29,ink);
+  const open=places.at(-1).finish;
+  const route=open?places:places.concat(places[0]);
+  const total=route.slice(0,-1).reduce((sum,p,i)=>sum+distance(p,route[i+1]),0);
+  const headline=!stops.length?startName+' 위치':open?startName+' 출발  ·  '+stops.length+'곳 방문  ·  '+places.at(-1).name+' 도착'
+    :startName+' 출발  ·  '+stops.length+'곳 방문  ·  '+startName+' 복귀';
+  text(headline,24,29,ink);
   if(stops.length) text('직선거리 합계  '+dist(total),width-24,29,blue,'right');
 
   // 짧은 이동 구간의 등거리 원통 도법. 경도는 숙소를 기준으로 날짜변경선을 넘을 수 있다.
@@ -68,11 +76,11 @@ function routeSketch(lodging,stops,width=960,height=440){
     p.y=height/2+(p.y-top-dy/2)*scale;
   }
   ctx.lineCap='round';
-  const segments=places.map((p,i)=>[p,route[i+1]]);
-  if(places.length===2) segments.pop();
+  const segments=route.slice(0,-1).map((p,i)=>[p,route[i+1]]);
+  if(places.length===2&&!open) segments.pop();
   for(const [a,b] of segments) line(a,b,'white',8);
   for(const [a,b] of segments){
-    const back=b===home;
+    const back=b===home||b.finish;
     if(back)ctx.setLineDash([7,7]);
     line(a,b,back?'#6b86af':'#5883e9',4);
     ctx.setLineDash([]);

@@ -49,8 +49,8 @@ const tripMaps=(()=>{
     }
     const button=document.createElement('button');
     button.type='button';
-    button.className='number mapStop'+(index?'':' home');
-    button.textContent=index||'숙';
+    button.className='number mapStop'+(index&&!place.finish?'':' home');
+    button.textContent=place.badge||index||'숙';
     button.title=place.name||(index?'방문지':'숙소');
     button.setAttribute('aria-label',button.textContent+' '+button.title);
     const label=document.createElement('span');
@@ -96,7 +96,7 @@ const tripMaps=(()=>{
           bounds.extend(pos);
           layers.push(new Label(pos,badge(i,stops[i])));
         });
-        if(path.length>1) layers.push(new g.Polyline({map,path:[...path,path[0]],strokeColor:'#2057de',strokeWeight:3}));
+        if(path.length>1) layers.push(new g.Polyline({map,path:stops.at(-1).finish?path:[...path,path[0]],strokeColor:'#2057de',strokeWeight:3}));
         const fit=()=>path.length>1?map.fitBounds(bounds,36):map.setZoom(15);
         fit();
         return fit;
@@ -131,7 +131,7 @@ const tripMaps=(()=>{
           bounds.extend(pos);
           mark(pos,badge(i,stops[i]));
         });
-        if(path.length>1) layers.push(new k.Polyline({map,path:[...path,path[0]],strokeColor:'#2057de',strokeWeight:3}));
+        if(path.length>1) layers.push(new k.Polyline({map,path:stops.at(-1).finish?path:[...path,path[0]],strokeColor:'#2057de',strokeWeight:3}));
         const fit=()=>{
           map.relayout();
           if(path.length>1) map.setBounds(bounds,36,36,36,36);
@@ -170,12 +170,12 @@ const tripMaps=(()=>{
       route(stops) {
         const points=stops.map((s,i)=>{
           const point=[s.lat,s.lon];
-          const html='<div class="number '+(i?'':'home')+'">'+(i||'숙')+'</div>';
+          const html='<div class="number '+(i&&!s.finish?'':'home')+'">'+esc(s.badge||i||'숙')+'</div>';
           const icon=L.divIcon({className:'',html,iconSize:[31,31]});
           L.marker(point,{icon,title:s.name}).bindPopup(esc(s.name||'숙소')).addTo(map);
           return point;
         });
-        if(points.length>1) L.polyline([...points,points[0]],{color:'#2057de',weight:3}).addTo(map);
+        if(points.length>1) L.polyline(stops.at(-1).finish?points:[...points,points[0]],{color:'#2057de',weight:3}).addTo(map);
         const fit=()=>map.invalidateSize().fitBounds(points,{padding:[32,32],maxZoom:15});
         fit();
         return fit;

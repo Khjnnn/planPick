@@ -34,12 +34,28 @@ public class TripSession {
     long revision;
     MoveScenario scenario;
     final Map<String, Candidate> candidates = new LinkedHashMap<>();
+    /** 꼭 갈 곳을 고른 순서. 앞에 있을수록 일정에 넣을 우선순위가 높다. */
+    final List<String> selectionOrder = new ArrayList<>();
     final Map<String, Views.Lookup> locations = new LinkedHashMap<>();
     Views.ManualDraft manual;
     final List<Views.SourceLog> sources = new ArrayList<>();
     final List<Booking> bookings = new ArrayList<>();
+    /** 하루 일정의 출발점. 이름은 호환을 위해 lodging 이지만 역이나 직접 고른 위치일 수 있다. */
     GeoPoint lodging;
     String lodgingName;
+    TripBase.Kind baseKind = TripBase.Kind.LODGING;
+    /** 당일치기에서 출발점과 다른 곳으로 귀가할 때의 도착점. */
+    GeoPoint finish;
+    String finishName;
+
+    boolean hasLodgingBase() {
+        return baseKind == TripBase.Kind.LODGING;
+    }
+
+    /** 사용자에게 보여 줄 출발점 이름. */
+    String baseName() {
+        return lodgingName == null || lodgingName.isBlank() ? TripBase.label(baseKind) : lodgingName;
+    }
     Map<LocalDate, WeatherDay> weather = Map.of();
     AgentRunResult lastRun;
     Status status = Status.DRAFT;
@@ -92,7 +108,29 @@ public class TripSession {
                 scenario, List.copyOf(candidates.values()), new LinkedHashMap<>(locations), manual,
                 List.copyOf(sources), List.copyOf(bookings), lodging, lodgingName, new java.util.TreeMap<>(weather), lastRun, status,
                 confirmedRun, confirmedAt, new LinkedHashMap<>(factChecks), copy(finished), copy(skipped),
-                places.ownPlaces().stream().sorted(java.util.Comparator.comparing(dev.planpick.domain.Place::id)).toList());
+                places.ownPlaces().stream().sorted(java.util.Comparator.comparing(dev.planpick.domain.Place::id)).toList(),
+                TripBase.of(baseKind, finish, finishName), storedSelectionOrder());
+    }
+
+    /** 선택이 풀린 후보는 빼고, 다른 경로로 새로 선택된 후보는 뒤에 붙인다. */
+    List<String> selectionOrder() {
+        selectionOrder.removeIf(id -> !candidates.containsKey(id) || !candidates.get(id).selected());
+        candidates.values().stream().filter(Candidate::selected).map(Candidate::id)
+                .filter(id -> !selectionOrder.contains(id)).forEach(selectionOrder::add);
+        return List.copyOf(selectionOrder);
+    }
+
+    /** 방금 고른 후보를 우선순위 맨 뒤로 보낸다. */
+    void markSelected(String candidateId) {
+        selectionOrder();
+        selectionOrder.remove(candidateId);
+        selectionOrder.add(candidateId);
+    }
+
+    private List<String> storedSelectionOrder() {
+        List<String> order = selectionOrder();
+        List<String> listed = candidates.values().stream().filter(Candidate::selected).map(Candidate::id).toList();
+        return order.equals(listed) ? null : order;
     }
 
     static TripSession restore(TripSnapshot snap, PlaceProvider catalog) {
@@ -107,6 +145,12 @@ public class TripSession {
         if (snap.bookings() != null) s.bookings.addAll(snap.bookings());
         s.lodging = snap.lodging();
         s.lodgingName = snap.lodgingName();
+        if (snap.base() != null) {
+            s.baseKind = snap.base().kind();
+            s.finish = snap.base().finish();
+            s.finishName = snap.base().finishName();
+        }
+        if (snap.selectionOrder() != null) s.selectionOrder.addAll(snap.selectionOrder());
         s.weather = snap.weather() == null ? Map.of() : Map.copyOf(snap.weather());
         s.lastRun = snap.lastRun();
         s.status = snap.status() == null ? Status.DRAFT : snap.status();

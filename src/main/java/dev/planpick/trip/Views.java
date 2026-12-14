@@ -39,7 +39,17 @@ public final class Views {
                             String error) {
     }
 
-    public record LodgingView(String name, double lat, double lon) {
+    /**
+     * 하루 일정의 출발점. kind 는 LODGING(숙소), STATION(도착역·공항), PLACE(직접 고른 위치)이고,
+     * end 는 당일치기에서 출발점과 다른 곳으로 귀가할 때의 도착점이다.
+     */
+    public record LodgingView(String name, double lat, double lon, String kind, String label, PointView end) {
+        public LodgingView(String name, double lat, double lon) {
+            this(name, lat, lon, "LODGING", "숙소", null);
+        }
+    }
+
+    public record PointView(String name, double lat, double lon) {
     }
 
     public record ConstraintView(String arrival, String departure, String firstDayStart, String lastDayEnd,

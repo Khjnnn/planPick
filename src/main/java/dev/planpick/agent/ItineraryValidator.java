@@ -55,7 +55,7 @@ public class ItineraryValidator {
         }
         if (draft.days().stream().allMatch(day -> day.stops().isEmpty())) {
             errors.add(new Issue(null, null, "EMPTY_ITINERARY",
-                    "방문 가능한 장소가 없어요. 교통편 시간과 숙소 위치, 여행 시간을 확인해 주세요."));
+                    "방문 가능한 장소가 없어요. 교통편 시간과 출발·귀가 위치(숙소나 역), 여행 시간을 확인해 주세요."));
         }
 
         LocalDate previousDate = null;
@@ -182,10 +182,15 @@ public class ItineraryValidator {
                     LegEstimate leg = estimator.estimate(prevId, from.get(), place.id(), place.point(), scenario(ctx, weather));
                     int needed = leg.recommended().minutes();
                     long gap = Duration.between(prevEnd, start).toMinutes();
+                    boolean fromBase = TravelConstraints.LODGING_ID.equals(prevId);
+                    String origin = fromBase ? base(ctx) + "에서 " : "앞 장소에서 ";
                     if (start.isBefore(prevEnd)) {
-                        errors.add(new Issue(d, place.id(), "OVERLAP", place.name() + " 이(가) 앞 일정과 겹칩니다."));
+                        // 첫 장소가 출발 가능 시각보다 이르면 OUTSIDE_DAY_WINDOW 로 이미 알린다.
+                        if (!fromBase) {
+                            errors.add(new Issue(d, place.id(), "OVERLAP", place.name() + " 이(가) 앞 일정과 겹칩니다."));
+                        }
                     } else if (gap < needed) {
-                        errors.add(new Issue(d, place.id(), "NOT_ENOUGH_TRAVEL_TIME", "앞 장소에서 " + place.name()
+                        errors.add(new Issue(d, place.id(), "NOT_ENOUGH_TRAVEL_TIME", origin + place.name()
                                 + " 까지 " + leg.recommended().mode().label() + " 약 " + needed + "분이 걸리는데 "
                                 + gap + "분만 비어 있습니다."));
                     }
@@ -205,12 +210,14 @@ public class ItineraryValidator {
             prevEnd = end;
         }
 
-        if (ctx.constraints().hasLodging() && !TravelConstraints.LODGING_ID.equals(prevId)) {
+        GeoPoint home = ctx.constraints().returnPoint(date);
+        if (home != null && prevId != null && !TravelConstraints.LODGING_ID.equals(prevId)) {
             int minutes = estimator.estimate(prevId, ctx.point(prevId).orElseThrow(),
-                    TravelConstraints.LODGING_ID, ctx.constraints().lodging(), scenario(ctx, weather)).recommended().minutes();
+                    ctx.constraints().returnId(date), home, scenario(ctx, weather)).recommended().minutes();
             if (Duration.between(prevEnd, windowEnd).toMinutes() < minutes) {
-                errors.add(new Issue(d, prevId, "NOT_ENOUGH_RETURN_TIME", "마지막 장소에서 숙소까지 약 "
-                        + minutes + "분이 걸려 " + windowEnd + "까지 돌아오기 어려워요."));
+                errors.add(new Issue(d, prevId, "NOT_ENOUGH_RETURN_TIME", "마지막 장소에서 "
+                        + ctx.constraints().returnName(date) + "까지 약 " + minutes + "분이 걸려 " + windowEnd
+                        + "까지 가기 어려워요."));
             }
         }
 
@@ -220,6 +227,11 @@ public class ItineraryValidator {
         if (!dinner && covers(windowStart, windowEnd, DINNER_FROM, DINNER_TO)) {
             warnings.add(new Issue(d, null, "NO_DINNER", "저녁(17:30~20:30) 식당이 없습니다."));
         }
+    }
+
+    private static String base(PlanningContext ctx) {
+        String name = ctx.constraints().lodgingName();
+        return name == null || name.isBlank() ? "숙소" : name;
     }
 
     /** 비 오는 날에는 걷는 구간을 줄이는 시나리오로 이동 시간을 잰다. */

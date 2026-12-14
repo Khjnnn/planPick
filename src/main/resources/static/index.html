@@ -96,7 +96,13 @@
           </details>
         </fieldset>
         <fieldset class="lodging">
-          <legend><span data-icon="bed"></span>숙소</legend>
+          <legend><span data-icon="bed"></span><span id="baseLegend">숙소</span></legend>
+          <div id="baseChoice" class="baseChoice" role="radiogroup" aria-label="여행을 시작하는 곳" hidden>
+            <label><input type="radio" name="baseKind" value="LODGING" checked>숙소 이용</label>
+            <label><input type="radio" name="baseKind" value="STATION">도착역·공항에서 시작</label>
+            <label><input type="radio" name="baseKind" value="PLACE">직접 고른 위치</label>
+          </div>
+          <p id="baseHint" class="hint" hidden></p>
           <div class="inline hotel-search">
             <input id="hotel" required maxlength="100" aria-label="숙소 이름 또는 주소" placeholder="숙소 이름 또는 주소" autocomplete="off">
             <button type="button" class="outline" id="findHotel">숙소 검색</button>
@@ -116,6 +122,15 @@
             <div class="pair"><label>위도<input id="lat" type="number" step="any" min="-90" max="90"></label>
               <label>경도<input id="lon" type="number" step="any" min="-180" max="180"></label></div>
           </div>
+          <details id="endBox" hidden>
+            <summary>다른 곳에서 귀가 (선택)</summary>
+            <p class="hint">돌아가는 역이나 공항이 다르면 검색 결과에서 정확한 지점을 골라 주세요. 비워 두면 출발한 곳으로 돌아와요.</p>
+            <div class="inline"><input id="endName" maxlength="100" aria-label="귀가하는 역·공항 이름 또는 좌표" placeholder="귀가하는 역·공항 이름 또는 좌표" autocomplete="off">
+              <button type="button" class="outline" id="findEnd">위치 검색</button></div>
+            <div id="endResults" class="matches" aria-live="polite"></div>
+            <p id="endChosen" role="status" class="hint"></p>
+            <button type="button" class="link" id="clearEnd" hidden>귀가 지점 지우기</button>
+          </details>
         </fieldset>
         <details id="options">
           <summary><span data-icon="sliders"></span>여행 스타일<span id="optionSummary"></span></summary>
@@ -134,7 +149,7 @@
             <label>체크인 (참고용)<input type="datetime-local" id="checkIn"></label>
             <label>체크아웃 (참고용)<input type="datetime-local" id="checkOut"></label>
           </div>
-          <p class="hint">숙소에 짐을 맡길 수 있다고 가정해요. 체크인·아웃 시각은 방문 일정을 제한하지 않아요.</p>
+          <p class="hint" id="stayHint">숙소에 짐을 맡길 수 있다고 가정해요. 체크인·아웃 시각은 방문 일정을 제한하지 않아요.</p>
         </details>
         <p id="formError" role="alert" hidden></p>
         <div class="actions"><button type="button" class="outline" id="cancelEdit" hidden>취소</button>

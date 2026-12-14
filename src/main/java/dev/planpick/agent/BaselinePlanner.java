@@ -41,7 +41,8 @@ public class BaselinePlanner {
 
     public AgentRunResult plan(PlanningContext ctx) {
         List<LocalDate> dates = ctx.dates().stream().filter(ctx::usable).toList();
-        Map<LocalDate, Schedule> routes = assignSelected(ctx, dates);
+        Map<String, List<LocalDate>> available = new LinkedHashMap<>();
+        Map<LocalDate, Schedule> routes = assignSelected(ctx, dates, available);
         List<ItineraryDraft.DayPlan> days = new ArrayList<>();
         if (!dates.isEmpty()) {
             Set<String> reserved = new HashSet<>(ctx.mustInclude());
@@ -62,25 +63,34 @@ public class BaselinePlanner {
             }
         }
         ItineraryDraft draft = new ItineraryDraft("선택한 장소와 여행 가능 시간을 기준으로 구성했어요.", days);
-        ValidationReport report = validator.validate(draft, ctx);
+        ValidationReport report = explainMissing(ctx, validator.validate(draft, ctx), routes, dates, available);
         return new AgentRunResult(report.ok() ? AgentRunResult.Status.SUCCEEDED : AgentRunResult.Status.NEEDS_REVIEW,
                 "baseline", draft, report, 0, 0, 0, report.ok(), UsageTally.Snapshot.empty(), List.of(),
                 report.ok() ? "일정이 검증을 통과했습니다." : "일정에서 확인이 필요한 부분이 있어요.");
     }
 
-    /** 배치 가능한 날짜가 적은 장소부터 넣는다. 숙소 동선 순서가 같아도 휴무와 영업 마감이 우선이다. */
-    private Map<LocalDate, Schedule> assignSelected(PlanningContext ctx, List<LocalDate> dates) {
+    /**
+     * 배치 가능한 날짜가 적은 장소부터 넣은 뒤, 빠진 장소가 있으면 다른 장소를 다른 날로 옮기거나 한 곳을 빼고
+     * 여러 곳을 넣는 교환을 시도한다. 비교 기준은 담은 장소 수, 먼저 고른 장소 우선, 총 이동 시간 순서다.
+     */
+    private Map<LocalDate, Schedule> assignSelected(PlanningContext ctx, List<LocalDate> dates,
+                                                    Map<String, List<LocalDate>> available) {
         Map<LocalDate, Schedule> routes = new LinkedHashMap<>();
         dates.forEach(d -> routes.put(d, new Schedule(d, List.of(), List.of(), 0)));
         if (dates.isEmpty() || ctx.mustInclude().isEmpty()) {
             return routes;
         }
         Map<String, GeoPoint> points = new LinkedHashMap<>();
-        String base = ctx.constraints().hasLodging() ? TravelConstraints.LODGING_ID : null;
+        TravelConstraints tc = ctx.constraints();
+        String base = tc.hasLodging() ? TravelConstraints.LODGING_ID : null;
+        String end = base;
         if (base != null) {
-            points.put(base, ctx.constraints().lodging());
+            points.put(base, tc.lodging());
         }
-        Map<String, List<LocalDate>> available = new LinkedHashMap<>();
+        if (tc.finish() != null) {
+            points.put(TravelConstraints.FINISH_ID, tc.finish());
+            end = TravelConstraints.FINISH_ID;
+        }
         for (String id : ctx.mustInclude()) {
             ctx.place(id).ifPresent(p -> {
                 List<LocalDate> fits = dates.stream()
@@ -91,39 +101,363 @@ public class BaselinePlanner {
                 }
             });
         }
-        List<String> order = optimizer.order(points, base, base);
+        List<String> order = optimizer.order(points, base, end);
         order.removeIf(id -> !available.containsKey(id));
         order.sort(Comparator.comparingInt(id -> available.get(id).size()));
         for (String id : order) {
-            Place p = ctx.place(id).orElseThrow();
-            Schedule best = null;
-            int bestCost = Integer.MAX_VALUE;
-            for (LocalDate date : available.get(id)) {
-                final Schedule current = routes.get(date);
-                Schedule attempt = insert(ctx, current, new Visit(p, Slot.ANY));
-                if (attempt == null) {
-                    continue;
+            Schedule best = bestPlacement(ctx, routes, ctx.place(id).orElseThrow(), available.get(id));
+            if (best != null) {
+                routes.put(best.date(), best);
+            }
+        }
+        return improve(ctx, routes, available);
+    }
+
+    /** 장소 하나를 넣을 날과 위치. 비 오는 날, 이미 많은 날, 저녁·식사 시간대가 없는 날은 비용을 높인다. */
+    private Schedule bestPlacement(PlanningContext ctx, Map<LocalDate, Schedule> routes, Place p, List<LocalDate> days) {
+        Schedule best = null;
+        int bestCost = Integer.MAX_VALUE;
+        for (LocalDate date : days) {
+            final Schedule current = routes.get(date);
+            if (current == null) {
+                continue;
+            }
+            Schedule attempt = insert(ctx, current, new Visit(p, Slot.ANY));
+            if (attempt == null) {
+                continue;
+            }
+            // 비가 오거나 일정이 이미 많은 날은 피하되, 필수 방문지를 빼지는 않는다.
+            int cost = attempt.travelMinutes() - current.travelMinutes() + 20 * current.visits().size();
+            if (!p.indoor() && rainy(ctx, date)) {
+                cost += 60;
+            }
+            // 야경은 저녁, 고른 식당은 식사 때 갈 수 있는 날을 먼저 고른다. 출발일 낮에 야경을 넣지 않도록 한다.
+            List<Slot> wanted = preferredSlots(p);
+            if (!wanted.isEmpty() && wanted.stream().noneMatch(slot -> insert(ctx, current, new Visit(p, slot)) != null)) {
+                cost += SLOT_MISS_PENALTY;
+            }
+            if (cost < bestCost) {
+                best = attempt;
+                bestCost = cost;
+            }
+        }
+        return best;
+    }
+
+    private static final int MAX_IMPROVE_ROUNDS = 30;
+
+    /** 빠진 고른 장소를 다시 넣어 본다. 결과가 나아질 때만 바꾸고, 횟수를 제한해 계산이 길어지지 않게 한다. */
+    private Map<LocalDate, Schedule> improve(PlanningContext ctx, Map<LocalDate, Schedule> routes,
+                                             Map<String, List<LocalDate>> available) {
+        List<String> priority = List.copyOf(ctx.mustInclude());
+        for (int round = 0; round < MAX_IMPROVE_ROUNDS; round++) {
+            List<String> missing = missing(routes, priority, available);
+            if (missing.isEmpty()) {
+                break;
+            }
+            Map<LocalDate, Schedule> next = insertMissing(ctx, copy(routes), missing, available);
+            if (!better(next, routes, priority)) {
+                next = bestNeighbour(ctx, routes, missing, available, priority);
+            }
+            if (next == null || !better(next, routes, priority)) {
+                break;
+            }
+            routes = next;
+        }
+        return polish(ctx, exhaustive(ctx, routes, available, priority));
+    }
+
+    /** 고른 장소가 이 수 이하이면 조합을 모두 확인해 가장 많이 담는 배치를 찾는다. */
+    private static final int EXHAUSTIVE_LIMIT = 10;
+    /** 조합 확인 상한. 계산이 길어지지 않게 한다. */
+    private static final int EXHAUSTIVE_BUDGET = 3000;
+
+    /**
+     * 한 곳씩 빼고 넣는 교환으로는 두 곳을 빼고 세 곳을 넣어야 나아지는 경우를 찾지 못한다. 고른 장소가 적으면
+     * 지금보다 많이 담는 조합을 큰 것부터 모두 확인하고, 같은 수에서는 먼저 고른 장소와 짧은 이동을 고른다.
+     * 조합마다 넣는 순서 몇 가지로 실제 시간표를 만들어 보고, 만들어지는 조합만 받아들인다.
+     */
+    private Map<LocalDate, Schedule> exhaustive(PlanningContext ctx, Map<LocalDate, Schedule> routes,
+                                                Map<String, List<LocalDate>> available, List<String> priority) {
+        List<String> ids = priority.stream().filter(available::containsKey).toList();
+        int placed = placedIds(routes).size();
+        if (ids.size() > EXHAUSTIVE_LIMIT || placed >= ids.size()) {
+            return routes;
+        }
+        int[] budget = {EXHAUSTIVE_BUDGET};
+        for (int k = ids.size(); k > placed; k--) {
+            Map<LocalDate, Schedule> best = null;
+            for (List<String> subset : combinations(ids, k)) {
+                if (budget[0]-- <= 0) {
+                    return best == null ? routes : best;
                 }
-                // 비가 오거나 일정이 이미 많은 날은 피하되, 필수 방문지를 빼지는 않는다.
-                int cost = attempt.travelMinutes() - current.travelMinutes() + 20 * current.visits().size();
-                if (!p.indoor() && rainy(ctx, date)) {
-                    cost += 60;
-                }
-                // 야경은 저녁, 고른 식당은 식사 때 갈 수 있는 날을 먼저 고른다. 출발일 낮에 야경을 넣지 않도록 한다.
-                List<Slot> wanted = preferredSlots(p);
-                if (!wanted.isEmpty() && wanted.stream().noneMatch(slot -> insert(ctx, current, new Visit(p, slot)) != null)) {
-                    cost += SLOT_MISS_PENALTY;
-                }
-                if (cost < bestCost) {
-                    best = attempt;
-                    bestCost = cost;
+                Map<LocalDate, Schedule> built = build(ctx, routes.keySet(), subset, available);
+                if (built != null && (best == null || better(built, best, priority))) {
+                    best = built;
                 }
             }
+            if (best != null) {
+                return best;
+            }
+        }
+        return routes;
+    }
+
+    /** 고른 순서, 가까운 길 순서, 넣을 날이 적은 순서로 넣어 보고 모두 넣은 첫 배치를 돌려준다. */
+    private Map<LocalDate, Schedule> build(PlanningContext ctx, Set<LocalDate> dates, List<String> subset,
+                                           Map<String, List<LocalDate>> available) {
+        TravelConstraints tc = ctx.constraints();
+        Map<String, GeoPoint> points = new LinkedHashMap<>();
+        String base = tc.hasLodging() ? TravelConstraints.LODGING_ID : null;
+        String end = base;
+        if (base != null) {
+            points.put(base, tc.lodging());
+        }
+        if (tc.finish() != null) {
+            points.put(TravelConstraints.FINISH_ID, tc.finish());
+            end = TravelConstraints.FINISH_ID;
+        }
+        subset.forEach(id -> points.put(id, ctx.place(id).orElseThrow().point()));
+        List<String> route = new ArrayList<>(optimizer.order(points, base, end));
+        route.removeIf(id -> !subset.contains(id));
+        List<String> scarce = new ArrayList<>(subset);
+        scarce.sort(Comparator.comparingInt(id -> available.get(id).size()));
+        Map<LocalDate, Schedule> best = null;
+        for (List<String> order : List.of(subset, route, scarce, subset.reversed())) {
+            Map<LocalDate, Schedule> attempt = new LinkedHashMap<>();
+            dates.forEach(d -> attempt.put(d, new Schedule(d, List.of(), List.of(), 0)));
+            boolean all = true;
+            for (String id : order) {
+                Schedule placedDay = bestPlacement(ctx, attempt, ctx.place(id).orElseThrow(), available.get(id));
+                if (placedDay == null) {
+                    all = false;
+                    break;
+                }
+                attempt.put(placedDay.date(), placedDay);
+            }
+            if (all && (best == null || travel(attempt) < travel(best))) {
+                best = attempt;
+            }
+        }
+        return best;
+    }
+
+    /** ids 에서 k 개를 고르는 조합. 앞쪽(먼저 고른) 장소가 들어간 조합부터 나온다. */
+    private static List<List<String>> combinations(List<String> ids, int k) {
+        List<List<String>> out = new ArrayList<>();
+        int[] idx = new int[k];
+        for (int i = 0; i < k; i++) {
+            idx[i] = i;
+        }
+        while (true) {
+            List<String> pick = new ArrayList<>(k);
+            for (int i : idx) {
+                pick.add(ids.get(i));
+            }
+            out.add(pick);
+            int i = k - 1;
+            while (i >= 0 && idx[i] == ids.size() - k + i) {
+                i--;
+            }
+            if (i < 0) {
+                return out;
+            }
+            idx[i]++;
+            for (int j = i + 1; j < k; j++) {
+                idx[j] = idx[j - 1] + 1;
+            }
+        }
+    }
+
+    private static List<String> missing(Map<LocalDate, Schedule> routes, List<String> priority,
+                                        Map<String, List<LocalDate>> available) {
+        Set<String> placed = placedIds(routes);
+        return priority.stream().filter(available::containsKey).filter(id -> !placed.contains(id)).toList();
+    }
+
+    private Map<LocalDate, Schedule> insertMissing(PlanningContext ctx, Map<LocalDate, Schedule> routes,
+                                                   List<String> missing, Map<String, List<LocalDate>> available) {
+        for (String id : missing) {
+            Schedule best = bestPlacement(ctx, routes, ctx.place(id).orElseThrow(), available.get(id));
             if (best != null) {
                 routes.put(best.date(), best);
             }
         }
         return routes;
+    }
+
+    /**
+     * 이미 넣은 장소 한 곳을 다른 날로 옮기거나 잠시 빼고 빠진 장소를 넣어 본다. 뺀 장소는 다시 넣을 자리가
+     * 있으면 되돌린다. 먼 장소를 거리만 보고 빼지 않도록, 담은 수나 우선순위가 나아질 때만 받아들인다.
+     */
+    private Map<LocalDate, Schedule> bestNeighbour(PlanningContext ctx, Map<LocalDate, Schedule> routes,
+                                                   List<String> missing, Map<String, List<LocalDate>> available,
+                                                   List<String> priority) {
+        Map<LocalDate, Schedule> best = null;
+        for (Schedule day : routes.values()) {
+            for (Visit visit : day.visits()) {
+                Map<LocalDate, Schedule> without = remove(ctx, routes, day, visit);
+                if (without == null) {
+                    continue;
+                }
+                List<LocalDate> others = available.getOrDefault(visit.place().id(), List.of()).stream()
+                        .filter(d -> !d.equals(day.date())).toList();
+                // 1) 다른 날로 옮기고 비게 된 자리에 빠진 장소를 넣는다.
+                Schedule moved = bestPlacement(ctx, without, visit.place(), others);
+                if (moved != null) {
+                    Map<LocalDate, Schedule> attempt = copy(without);
+                    attempt.put(moved.date(), moved);
+                    attempt = insertMissing(ctx, attempt, missing, available);
+                    if (better(attempt, routes, priority) && (best == null || better(attempt, best, priority))) {
+                        best = attempt;
+                    }
+                }
+                // 2) 잠시 빼고 빠진 장소를 넣은 뒤, 뺀 장소를 넣을 자리가 남았는지 본다.
+                Map<LocalDate, Schedule> attempt = insertMissing(ctx, copy(without), missing, available);
+                Schedule back = bestPlacement(ctx, attempt, visit.place(),
+                        available.getOrDefault(visit.place().id(), List.of()));
+                if (back != null) {
+                    attempt.put(back.date(), back);
+                }
+                if (better(attempt, routes, priority) && (best == null || better(attempt, best, priority))) {
+                    best = attempt;
+                }
+            }
+        }
+        return best;
+    }
+
+    private Map<LocalDate, Schedule> remove(PlanningContext ctx, Map<LocalDate, Schedule> routes, Schedule day,
+                                            Visit visit) {
+        List<Visit> rest = new ArrayList<>(day.visits());
+        rest.remove(visit);
+        Schedule shorter = rest.isEmpty() ? new Schedule(day.date(), List.of(), List.of(), 0)
+                : schedule(ctx, day.date(), rest);
+        if (shorter == null) {
+            return null;
+        }
+        Map<LocalDate, Schedule> result = copy(routes);
+        result.put(day.date(), shorter);
+        return result;
+    }
+
+    /** 담은 장소가 같으면 하루 안에서 방문 순서를 바꿔 이동 시간을 줄인다. */
+    private Map<LocalDate, Schedule> polish(PlanningContext ctx, Map<LocalDate, Schedule> routes) {
+        Map<LocalDate, Schedule> result = copy(routes);
+        for (LocalDate date : result.keySet()) {
+            Schedule day = result.get(date);
+            boolean changed = true;
+            for (int round = 0; changed && round < MAX_IMPROVE_ROUNDS; round++) {
+                changed = false;
+                for (Visit visit : day.visits()) {
+                    List<Visit> rest = new ArrayList<>(day.visits());
+                    rest.remove(visit);
+                    Schedule attempt = insert(ctx, date, rest, visit);
+                    if (attempt != null && attempt.travelMinutes() < day.travelMinutes()) {
+                        day = attempt;
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+            result.put(date, day);
+        }
+        return result;
+    }
+
+    /** a 가 b 보다 나은지: 담은 장소 수, 먼저 고른 장소 포함 여부, 총 이동 시간 순으로 비교한다. */
+    private static boolean better(Map<LocalDate, Schedule> a, Map<LocalDate, Schedule> b, List<String> priority) {
+        Set<String> inA = placedIds(a);
+        Set<String> inB = placedIds(b);
+        if (inA.size() != inB.size()) {
+            return inA.size() > inB.size();
+        }
+        for (String id : priority) {
+            if (inA.contains(id) != inB.contains(id)) {
+                return inA.contains(id);
+            }
+        }
+        return travel(a) < travel(b);
+    }
+
+    private static Set<String> placedIds(Map<LocalDate, Schedule> routes) {
+        Set<String> ids = new HashSet<>();
+        routes.values().forEach(s -> s.visits().forEach(v -> ids.add(v.place().id())));
+        return ids;
+    }
+
+    private static int travel(Map<LocalDate, Schedule> routes) {
+        return routes.values().stream().mapToInt(Schedule::travelMinutes).sum();
+    }
+
+    private static Map<LocalDate, Schedule> copy(Map<LocalDate, Schedule> routes) {
+        return new LinkedHashMap<>(routes);
+    }
+
+    /** 넣지 못한 고른 장소마다 이유와 할 수 있는 일을 알려 준다. 검증 코드는 그대로 둔다. */
+    private ValidationReport explainMissing(PlanningContext ctx, ValidationReport report,
+                                            Map<LocalDate, Schedule> routes, List<LocalDate> dates,
+                                            Map<String, List<LocalDate>> available) {
+        if (report.errors().stream().noneMatch(i -> "MISSING_SELECTED".equals(i.code()))) {
+            return report;
+        }
+        List<ValidationReport.Issue> errors = new ArrayList<>();
+        for (ValidationReport.Issue issue : report.errors()) {
+            if (!"MISSING_SELECTED".equals(issue.code()) || issue.placeId() == null) {
+                errors.add(issue);
+                continue;
+            }
+            String message = ctx.place(issue.placeId())
+                    .map(p -> p.name() + "은(는) " + missingReason(ctx, p, routes, dates, available))
+                    .orElse(issue.message());
+            errors.add(new ValidationReport.Issue(issue.date(), issue.placeId(), issue.code(), message));
+        }
+        return new ValidationReport(errors, report.warnings());
+    }
+
+    private String missingReason(PlanningContext ctx, Place p, Map<LocalDate, Schedule> routes, List<LocalDate> dates,
+                                 Map<String, List<LocalDate>> available) {
+        if (dates.isEmpty()) {
+            return "넣을 수 있는 날이 없어요. 도착·출발 시각을 확인해 주세요.";
+        }
+        if (dates.stream().allMatch(d -> p.closedDays().contains(d.getDayOfWeek()))) {
+            return "여행 가능한 날이 모두 휴무라 넣지 못했어요. 날짜를 바꾸거나 선택을 해제해 주세요.";
+        }
+        List<LocalDate> fits = available.get(p.id());
+        if (fits == null || fits.isEmpty()) {
+            LocalTime from = dates.stream().map(ctx::windowStart).min(LocalTime::compareTo).orElseThrow();
+            LocalTime to = dates.stream().map(ctx::windowEnd).max(LocalTime::compareTo).orElseThrow();
+            if (p.hasOpeningHours() && !p.opens().isAfter(p.closes())
+                    && (!p.opens().isBefore(to) || !p.closes().isAfter(from))) {
+                return "운영 시간(" + p.opens() + "~" + p.closes() + ")이 여행 가능 시간(" + from + "~" + to
+                        + ")과 겹치지 않아 넣지 못했어요. 도착이나 귀가 시각을 바꾸거나 선택을 해제해 주세요.";
+            }
+            return "머무는 " + p.stayMinutes() + "분과 오가는 시간을 귀가 시각 전에 마치기 어려워 넣지 못했어요. "
+                    + "귀가 교통편을 늦추거나 머무는 시간을 줄여 보세요.";
+        }
+        // 이미 넣은 장소 한 곳을 빼면 들어가는지 본다. 사용자가 고른 순서가 늦은 장소부터 제안한다.
+        List<String> priority = new ArrayList<>(ctx.mustInclude());
+        java.util.Collections.reverse(priority);
+        for (String other : priority) {
+            for (LocalDate date : fits) {
+                Schedule day = routes.get(date);
+                if (day == null) {
+                    continue;
+                }
+                for (Visit visit : day.visits()) {
+                    if (!visit.place().id().equals(other)) {
+                        continue;
+                    }
+                    Map<LocalDate, Schedule> without = remove(ctx, routes, day, visit);
+                    if (without != null && insert(ctx, without.get(date), new Visit(p, Slot.ANY)) != null) {
+                        return "하루 일정이 꽉 차서 넣지 못했어요. " + visit.place().name() + " 대신 넣거나 "
+                                + "일정을 하루 늘리면 갈 수 있어요.";
+                    }
+                }
+            }
+        }
+        return "고른 장소를 모두 돌기에 시간이 부족해 넣지 못했어요. 덜 중요한 장소의 선택을 해제하거나 "
+                + "일정을 하루 늘려 보세요.";
     }
 
     private Schedule fill(PlanningContext ctx, Schedule route, Pool pool, Set<String> reserved, int daysLeft) {
@@ -245,6 +579,7 @@ public class BaselinePlanner {
     /** 자정을 넘긴 시간을 같은 날의 아침으로 잘못 계산하지 않도록 시작부터 분 단위 누적값을 쓴다. */
     private Schedule schedule(PlanningContext ctx, LocalDate date, List<Visit> visits) {
         GeoPoint base = ctx.constraints().lodging();
+        GeoPoint finish = ctx.constraints().returnPoint(date);
         GeoPoint previous = base;
         int time = (ctx.windowStart(date).toSecondOfDay() + 59) / 60;
         int end = ctx.windowEnd(date).toSecondOfDay() / 60;
@@ -291,9 +626,9 @@ public class BaselinePlanner {
             stops.add(new ItineraryDraft.Stop(p.id(), arrival.toString(), p.stayMinutes(), visit.slot().label));
             previous = p.point();
         }
-        if (base != null && !visits.isEmpty()) {
-            int back = estimator.estimate(visits.getLast().place().id(), previous, TravelConstraints.LODGING_ID,
-                    base, scenario).recommended().minutes();
+        if (finish != null && !visits.isEmpty()) {
+            int back = estimator.estimate(visits.getLast().place().id(), previous, ctx.constraints().returnId(date),
+                    finish, scenario).recommended().minutes();
             if (time + back > end) {
                 return null;
             }

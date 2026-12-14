@@ -25,7 +25,12 @@ public record TripSnapshot(int version, String id, Instant savedAt, TripRequest 
                            Map<LocalDate, WeatherDay> weather, AgentRunResult lastRun, TripSession.Status status,
                            AgentRunResult confirmedRun, LocalDateTime confirmedAt,
                            Map<String, FactCheckResult> factChecks, Map<Integer, Set<String>> finished,
-                           Map<Integer, Set<String>> skipped, List<Place> ownPlaces) {
+                           Map<Integer, Set<String>> skipped, List<Place> ownPlaces,
+                           @com.fasterxml.jackson.annotation.JsonInclude(
+                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) TripBase base,
+                           // 꼭 갈 곳을 고른 순서(우선순위). 후보 목록 순서와 같으면 남기지 않아 예전 파일과 같은 모양을 유지한다.
+                           @com.fasterxml.jackson.annotation.JsonInclude(
+                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> selectionOrder) {
     public static final int CURRENT = 1;
 
     /** 목록 화면용 요약. */
@@ -40,12 +45,12 @@ public record TripSnapshot(int version, String id, Instant savedAt, TripRequest 
     TripSnapshot withoutSavedAt() {
         return new TripSnapshot(version, id, null, request, destination, revision, scenario, candidates, locations,
                 manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
-                factChecks, finished, skipped, ownPlaces);
+                factChecks, finished, skipped, ownPlaces, base, selectionOrder);
     }
 
     TripSnapshot withId(String newId, Instant at) {
         return new TripSnapshot(version, newId, at, request, destination, revision, scenario, candidates, locations,
                 manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
-                factChecks, finished, skipped, ownPlaces);
+                factChecks, finished, skipped, ownPlaces, base, selectionOrder);
     }
 }

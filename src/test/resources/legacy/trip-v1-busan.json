@@ -1,0 +1,618 @@
+{
+  "version" : 1,
+  "id" : "0fbfcaf0-a166-4272-a252-8616497f88f2",
+  "savedAt" : "2026-12-14T07:52:28.261870118Z",
+  "request" : {
+    "city" : "부산",
+    "startDate" : "2026-12-17",
+    "days" : 3,
+    "dayStart" : "09:30:00",
+    "dayEnd" : "21:00:00",
+    "pace" : "NORMAL",
+    "interests" : [ ],
+    "notes" : ""
+  },
+  "destination" : {
+    "countryCode" : "KR",
+    "timezone" : "Asia/Seoul",
+    "lat" : 35.1796,
+    "lon" : 129.0756
+  },
+  "revision" : 7,
+  "scenario" : "BALANCED",
+  "candidates" : [ {
+    "id" : "cand-b5cff9df-8a75-4faf-98b1-05e2f2fb07dd",
+    "name" : "여름식당",
+    "category" : "FOOD",
+    "placeId" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+    "lat" : 35.1601,
+    "lon" : 129.1634,
+    "reason" : "",
+    "quote" : "",
+    "stance" : "NEUTRAL",
+    "sources" : [ ],
+    "mentions" : 0,
+    "selected" : true,
+    "areaHint" : "부산 해운대구 달빛길 12 2층",
+    "feature" : "",
+    "tip" : "",
+    "minutes" : 45
+  }, {
+    "id" : "cand-02d99b03-53f3-44a7-a60e-04c82d17cf77",
+    "name" : "푸른바다미술관",
+    "category" : "CULTURE",
+    "placeId" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+    "lat" : 35.1582,
+    "lon" : 129.1551,
+    "reason" : "",
+    "quote" : "",
+    "stance" : "NEUTRAL",
+    "sources" : [ ],
+    "mentions" : 0,
+    "selected" : true,
+    "areaHint" : "부산 해운대구 푸른길 21",
+    "feature" : "",
+    "tip" : "",
+    "minutes" : 45
+  }, {
+    "id" : "cand-067519f5-3e08-41d3-bf82-6264c4f5bcc5",
+    "name" : "새봄카페",
+    "category" : "FOOD",
+    "placeId" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+    "lat" : 35.1557,
+    "lon" : 129.1497,
+    "reason" : "",
+    "quote" : "",
+    "stance" : "NEUTRAL",
+    "sources" : [ ],
+    "mentions" : 0,
+    "selected" : true,
+    "areaHint" : "부산 해운대구 새봄길 22",
+    "feature" : "",
+    "tip" : "",
+    "minutes" : 45
+  }, {
+    "id" : "cand-5076a0f1",
+    "name" : "가상우동",
+    "category" : "FOOD",
+    "placeId" : null,
+    "lat" : null,
+    "lon" : null,
+    "reason" : "게시물의 영업시간 11:00~21:00 (브레이크타임 15:00~17:00, 라스트오더 20:30)",
+    "quote" : "부산 해운대구 구남로 10\n11:00~21:00",
+    "stance" : "NEUTRAL",
+    "sources" : [ {
+      "url" : "",
+      "platform" : "pasted",
+      "title" : "붙여넣은 글",
+      "mapUrl" : ""
+    } ],
+    "mentions" : 1,
+    "selected" : false,
+    "areaHint" : "부산 해운대구 구남로 10",
+    "feature" : "쫄깃한 면",
+    "tip" : "",
+    "minutes" : 60
+  }, {
+    "id" : "cand-0c3701da",
+    "name" : "아주아주긴이름을가진가상의해운대오션뷰브런치카페앤베이커리 본점",
+    "category" : "CAFE",
+    "placeId" : null,
+    "lat" : null,
+    "lon" : null,
+    "reason" : "본문에 표시된 장소",
+    "quote" : "부산 해운대구 달맞이길 30",
+    "stance" : "NEUTRAL",
+    "sources" : [ {
+      "url" : "",
+      "platform" : "pasted",
+      "title" : "붙여넣은 글",
+      "mapUrl" : ""
+    } ],
+    "mentions" : 1,
+    "selected" : false,
+    "areaHint" : "부산 해운대구 달맞이길 30",
+    "feature" : "",
+    "tip" : "",
+    "minutes" : 60
+  } ],
+  "locations" : {
+    "cand-5076a0f1" : {
+      "status" : "UNAVAILABLE",
+      "matches" : [ ]
+    },
+    "cand-0c3701da" : {
+      "status" : "SEARCHING",
+      "matches" : [ ]
+    }
+  },
+  "manual" : {
+    "entries" : [ {
+      "dayNo" : 1,
+      "placeId" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+      "start" : null,
+      "minutes" : 45
+    }, {
+      "dayNo" : 1,
+      "placeId" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+      "start" : null,
+      "minutes" : 45
+    }, {
+      "dayNo" : 2,
+      "placeId" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+      "start" : null,
+      "minutes" : 45
+    } ],
+    "plan" : {
+      "engine" : "manual",
+      "status" : "SUCCEEDED",
+      "message" : "직접 만든 일정을 확인했어요.",
+      "summary" : "일정표에 넣은 3곳을 선택한 순서대로 배치했어요.",
+      "days" : [ {
+        "dayNo" : 1,
+        "date" : "2026-12-17",
+        "weekday" : "목",
+        "theme" : "직접 만든 일정",
+        "weather" : null,
+        "stops" : [ {
+          "order" : 1,
+          "placeId" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+          "name" : "여름식당",
+          "category" : "FOOD",
+          "lat" : 35.1601,
+          "lon" : 129.1634,
+          "start" : "11:36",
+          "end" : "12:21",
+          "durationMinutes" : 45,
+          "note" : "",
+          "indoor" : true,
+          "selectedByUser" : true,
+          "legToNext" : {
+            "mode" : "도보",
+            "minutes" : 14,
+            "fareWon" : 0,
+            "km" : 0.8,
+            "options" : [ {
+              "mode" : "WALK",
+              "minutes" : 14,
+              "fareWon" : 0
+            }, {
+              "mode" : "TRANSIT",
+              "minutes" : 15,
+              "fareWon" : 1550
+            }, {
+              "mode" : "TAXI",
+              "minutes" : 8,
+              "fareWon" : 4800
+            } ],
+            "kakaoUrl" : "https://map.kakao.com/link/from/%EC%97%AC%EB%A6%84%EC%8B%9D%EB%8B%B9,35.1601,129.1634/to/%ED%91%B8%EB%A5%B8%EB%B0%94%EB%8B%A4%EB%AF%B8%EC%88%A0%EA%B4%80,35.1582,129.1551",
+            "googleUrl" : "https://www.google.com/maps/dir/?api=1&origin=35.1601,129.1634&destination=35.1582,129.1551&travelmode=walking"
+          }
+        }, {
+          "order" : 2,
+          "placeId" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+          "name" : "푸른바다미술관",
+          "category" : "CULTURE",
+          "lat" : 35.1582,
+          "lon" : 129.1551,
+          "start" : "12:35",
+          "end" : "13:20",
+          "durationMinutes" : 45,
+          "note" : "",
+          "indoor" : true,
+          "selectedByUser" : true,
+          "legToNext" : null
+        } ],
+        "fromLodging" : {
+          "mode" : "도보",
+          "minutes" : 6,
+          "fareWon" : 0,
+          "km" : 0.3,
+          "options" : [ {
+            "mode" : "WALK",
+            "minutes" : 6,
+            "fareWon" : 0
+          }, {
+            "mode" : "TRANSIT",
+            "minutes" : 14,
+            "fareWon" : 1550
+          }, {
+            "mode" : "TAXI",
+            "minutes" : 6,
+            "fareWon" : 4800
+          } ],
+          "kakaoUrl" : "https://map.kakao.com/link/from/%ED%95%B4%EC%9A%B4%EB%8C%80%20%EC%98%88%EC%8B%9C%20%ED%98%B8%ED%85%94,35.16,129.16/to/%EC%97%AC%EB%A6%84%EC%8B%9D%EB%8B%B9,35.1601,129.1634",
+          "googleUrl" : "https://www.google.com/maps/dir/?api=1&origin=35.16,129.16&destination=35.1601,129.1634&travelmode=walking"
+        },
+        "toLodging" : {
+          "mode" : "도보",
+          "minutes" : 9,
+          "fareWon" : 0,
+          "km" : 0.5,
+          "options" : [ {
+            "mode" : "WALK",
+            "minutes" : 9,
+            "fareWon" : 0
+          }, {
+            "mode" : "TRANSIT",
+            "minutes" : 14,
+            "fareWon" : 1550
+          }, {
+            "mode" : "TAXI",
+            "minutes" : 7,
+            "fareWon" : 4800
+          } ],
+          "kakaoUrl" : "https://map.kakao.com/link/from/%ED%91%B8%EB%A5%B8%EB%B0%94%EB%8B%A4%EB%AF%B8%EC%88%A0%EA%B4%80,35.1582,129.1551/to/%ED%95%B4%EC%9A%B4%EB%8C%80%20%EC%98%88%EC%8B%9C%20%ED%98%B8%ED%85%94,35.16,129.16",
+          "googleUrl" : "https://www.google.com/maps/dir/?api=1&origin=35.1582,129.1551&destination=35.16,129.16&travelmode=walking"
+        },
+        "windowStart" : "11:30",
+        "windowEnd" : "21:00"
+      }, {
+        "dayNo" : 2,
+        "date" : "2026-12-18",
+        "weekday" : "금",
+        "theme" : "직접 만든 일정",
+        "weather" : null,
+        "stops" : [ {
+          "order" : 1,
+          "placeId" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+          "name" : "새봄카페",
+          "category" : "FOOD",
+          "lat" : 35.1557,
+          "lon" : 129.1497,
+          "start" : "09:49",
+          "end" : "10:34",
+          "durationMinutes" : 45,
+          "note" : "",
+          "indoor" : true,
+          "selectedByUser" : true,
+          "legToNext" : null
+        } ],
+        "fromLodging" : {
+          "mode" : "도보",
+          "minutes" : 19,
+          "fareWon" : 0,
+          "km" : 1.1,
+          "options" : [ {
+            "mode" : "WALK",
+            "minutes" : 19,
+            "fareWon" : 0
+          }, {
+            "mode" : "TRANSIT",
+            "minutes" : 16,
+            "fareWon" : 1550
+          }, {
+            "mode" : "TAXI",
+            "minutes" : 9,
+            "fareWon" : 4800
+          } ],
+          "kakaoUrl" : "https://map.kakao.com/link/from/%ED%95%B4%EC%9A%B4%EB%8C%80%20%EC%98%88%EC%8B%9C%20%ED%98%B8%ED%85%94,35.16,129.16/to/%EC%83%88%EB%B4%84%EC%B9%B4%ED%8E%98,35.1557,129.1497",
+          "googleUrl" : "https://www.google.com/maps/dir/?api=1&origin=35.16,129.16&destination=35.1557,129.1497&travelmode=walking"
+        },
+        "toLodging" : {
+          "mode" : "도보",
+          "minutes" : 19,
+          "fareWon" : 0,
+          "km" : 1.1,
+          "options" : [ {
+            "mode" : "WALK",
+            "minutes" : 19,
+            "fareWon" : 0
+          }, {
+            "mode" : "TRANSIT",
+            "minutes" : 16,
+            "fareWon" : 1550
+          }, {
+            "mode" : "TAXI",
+            "minutes" : 9,
+            "fareWon" : 4800
+          } ],
+          "kakaoUrl" : "https://map.kakao.com/link/from/%EC%83%88%EB%B4%84%EC%B9%B4%ED%8E%98,35.1557,129.1497/to/%ED%95%B4%EC%9A%B4%EB%8C%80%20%EC%98%88%EC%8B%9C%20%ED%98%B8%ED%85%94,35.16,129.16",
+          "googleUrl" : "https://www.google.com/maps/dir/?api=1&origin=35.1557,129.1497&destination=35.16,129.16&travelmode=walking"
+        },
+        "windowStart" : "09:30",
+        "windowEnd" : "21:00"
+      }, {
+        "dayNo" : 3,
+        "date" : "2026-12-19",
+        "weekday" : "토",
+        "theme" : "자유 일정",
+        "weather" : null,
+        "stops" : [ ],
+        "fromLodging" : null,
+        "toLodging" : null,
+        "windowStart" : "09:30",
+        "windowEnd" : "17:00"
+      } ],
+      "errors" : [ ],
+      "warnings" : [ {
+        "date" : "2026-12-17",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_LUNCH",
+        "message" : "점심(11~14시) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-19",
+        "placeId" : null,
+        "code" : "FREE_DAY",
+        "message" : "방문지 없이 이동하거나 쉬는 날이에요."
+      } ],
+      "turns" : 0,
+      "toolCalls" : 0,
+      "revisions" : 0,
+      "usage" : {
+        "calls" : 0,
+        "inputTokens" : 0,
+        "outputTokens" : 0,
+        "cacheReadTokens" : 0,
+        "cacheWriteTokens" : 0,
+        "costUsd" : 0.0
+      },
+      "trace" : [ ]
+    }
+  },
+  "sources" : [ {
+    "url" : "",
+    "platform" : "pasted",
+    "title" : "붙여넣은 글",
+    "extractor" : "dictionary",
+    "found" : 2,
+    "note" : "",
+    "error" : null
+  } ],
+  "bookings" : [ {
+    "id" : "bk-8bc3d0b0",
+    "kind" : "FLIGHT",
+    "title" : "",
+    "start" : null,
+    "end" : "2026-12-17T10:00:00",
+    "from" : "",
+    "to" : "",
+    "address" : "",
+    "source" : "manual",
+    "uncertainty" : ""
+  }, {
+    "id" : "bk-b29009e3",
+    "kind" : "FLIGHT",
+    "title" : "",
+    "start" : "2026-12-19T19:30:00",
+    "end" : null,
+    "from" : "",
+    "to" : "",
+    "address" : "",
+    "source" : "manual",
+    "uncertainty" : ""
+  }, {
+    "id" : "bk-8d144c2e",
+    "kind" : "HOTEL",
+    "title" : "해운대 예시 호텔",
+    "start" : null,
+    "end" : null,
+    "from" : "",
+    "to" : "",
+    "address" : "해운대",
+    "source" : "manual",
+    "uncertainty" : ""
+  } ],
+  "lodging" : {
+    "lat" : 35.16,
+    "lon" : 129.16
+  },
+  "lodgingName" : "해운대 예시 호텔",
+  "weather" : { },
+  "lastRun" : {
+    "status" : "SUCCEEDED",
+    "engine" : "manual",
+    "draft" : {
+      "summary" : "일정표에 넣은 3곳을 선택한 순서대로 배치했어요.",
+      "days" : [ {
+        "date" : "2026-12-17",
+        "theme" : "직접 만든 일정",
+        "stops" : [ {
+          "place_id" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+          "start_time" : "11:36",
+          "duration_minutes" : 45,
+          "note" : ""
+        }, {
+          "place_id" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+          "start_time" : "12:35",
+          "duration_minutes" : 45,
+          "note" : ""
+        } ]
+      }, {
+        "date" : "2026-12-18",
+        "theme" : "직접 만든 일정",
+        "stops" : [ {
+          "place_id" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+          "start_time" : "09:49",
+          "duration_minutes" : 45,
+          "note" : ""
+        } ]
+      }, {
+        "date" : "2026-12-19",
+        "theme" : "자유 일정",
+        "stops" : [ ]
+      } ]
+    },
+    "report" : {
+      "errors" : [ ],
+      "warnings" : [ {
+        "date" : "2026-12-17",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_LUNCH",
+        "message" : "점심(11~14시) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-19",
+        "placeId" : null,
+        "code" : "FREE_DAY",
+        "message" : "방문지 없이 이동하거나 쉬는 날이에요."
+      } ]
+    },
+    "turns" : 0,
+    "toolCalls" : 0,
+    "revisions" : 0,
+    "firstSubmitPassed" : true,
+    "usage" : {
+      "calls" : 0,
+      "inputTokens" : 0,
+      "outputTokens" : 0,
+      "cacheReadTokens" : 0,
+      "cacheWriteTokens" : 0,
+      "costUsd" : 0.0
+    },
+    "trace" : [ ],
+    "message" : "직접 만든 일정을 확인했어요."
+  },
+  "status" : "CONFIRMED",
+  "confirmedRun" : {
+    "status" : "SUCCEEDED",
+    "engine" : "manual",
+    "draft" : {
+      "summary" : "일정표에 넣은 3곳을 선택한 순서대로 배치했어요.",
+      "days" : [ {
+        "date" : "2026-12-17",
+        "theme" : "직접 만든 일정",
+        "stops" : [ {
+          "place_id" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+          "start_time" : "11:36",
+          "duration_minutes" : 45,
+          "note" : ""
+        }, {
+          "place_id" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+          "start_time" : "12:35",
+          "duration_minutes" : 45,
+          "note" : ""
+        } ]
+      }, {
+        "date" : "2026-12-18",
+        "theme" : "직접 만든 일정",
+        "stops" : [ {
+          "place_id" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+          "start_time" : "09:49",
+          "duration_minutes" : 45,
+          "note" : ""
+        } ]
+      }, {
+        "date" : "2026-12-19",
+        "theme" : "자유 일정",
+        "stops" : [ ]
+      } ]
+    },
+    "report" : {
+      "errors" : [ ],
+      "warnings" : [ {
+        "date" : "2026-12-17",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_LUNCH",
+        "message" : "점심(11~14시) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-18",
+        "placeId" : null,
+        "code" : "NO_DINNER",
+        "message" : "저녁(17:30~20:30) 식당이 없습니다."
+      }, {
+        "date" : "2026-12-19",
+        "placeId" : null,
+        "code" : "FREE_DAY",
+        "message" : "방문지 없이 이동하거나 쉬는 날이에요."
+      } ]
+    },
+    "turns" : 0,
+    "toolCalls" : 0,
+    "revisions" : 0,
+    "firstSubmitPassed" : true,
+    "usage" : {
+      "calls" : 0,
+      "inputTokens" : 0,
+      "outputTokens" : 0,
+      "cacheReadTokens" : 0,
+      "cacheWriteTokens" : 0,
+      "costUsd" : 0.0
+    },
+    "trace" : [ ],
+    "message" : "직접 만든 일정을 확인했어요."
+  },
+  "confirmedAt" : "2026-12-14T16:52:28",
+  "factChecks" : { },
+  "finished" : { },
+  "skipped" : { },
+  "ownPlaces" : [ {
+    "id" : "pin-8e018fcc-dda5-4743-881b-5b94766a5760",
+    "name" : "여름식당",
+    "city" : "부산",
+    "category" : "FOOD",
+    "lat" : 35.1601,
+    "lon" : 129.1634,
+    "indoor" : true,
+    "stayMinutes" : 45,
+    "opens" : null,
+    "closes" : null,
+    "closedDays" : [ ],
+    "tags" : [ ],
+    "source" : "manual",
+    "breakStart" : null,
+    "breakEnd" : null,
+    "lastOrder" : null,
+    "hoursSource" : null
+  }, {
+    "id" : "pin-cad6796f-a9f1-41bc-af5e-fa34348d0650",
+    "name" : "새봄카페",
+    "city" : "부산",
+    "category" : "FOOD",
+    "lat" : 35.1557,
+    "lon" : 129.1497,
+    "indoor" : true,
+    "stayMinutes" : 45,
+    "opens" : null,
+    "closes" : null,
+    "closedDays" : [ ],
+    "tags" : [ ],
+    "source" : "manual",
+    "breakStart" : null,
+    "breakEnd" : null,
+    "lastOrder" : null,
+    "hoursSource" : null
+  }, {
+    "id" : "pin-cd56ab03-da9f-453c-8bdf-940c320732e9",
+    "name" : "푸른바다미술관",
+    "city" : "부산",
+    "category" : "CULTURE",
+    "lat" : 35.1582,
+    "lon" : 129.1551,
+    "indoor" : true,
+    "stayMinutes" : 45,
+    "opens" : null,
+    "closes" : null,
+    "closedDays" : [ ],
+    "tags" : [ ],
+    "source" : "manual",
+    "breakStart" : null,
+    "breakEnd" : null,
+    "lastOrder" : null,
+    "hoursSource" : null
+  } ]
+}

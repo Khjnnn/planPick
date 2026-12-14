@@ -20,6 +20,91 @@ const region = ()=> $('reservations').elements.region.value;
 const city = ()=> destination.name;
 const areas = ()=> Object.hasOwn(AREAS,city()) && destination.countryCode==='KR' ? AREAS[city()] : {};
 let destination=presets[0], hotelAddress='', resolving=null;
+// 당일치기는 숙소 없이 도착역·공항이나 직접 고른 위치에서 시작할 수 있고, 다른 역에서 귀가할 수 있다.
+let endPoint=null;
+// 화면에 마지막으로 반영한 기준점 종류. 날짜를 바꿔 종류가 달라지면 이전 위치를 숙소로 넘기지 않는다.
+let shownBase='LODGING';
+const baseNames={LODGING:'숙소',STATION:'도착역',PLACE:'출발 위치'};
+const sameDayForm=()=>!!val('arrivalDate') && val('arrivalDate')===val('departureDate');
+const formBase=()=>sameDayForm()?$('reservations').elements.baseKind.value:'LODGING';
+// 저장된 여행의 기준점. 예전 파일에는 kind가 없으므로 숙소로 본다.
+function tripBase(t=trip){
+  const kind=t?.lodging?.kind||'LODGING', lodging=kind==='LODGING', end=t?.lodging?.end||null;
+  const start=t?.lodging?.name||baseNames[kind];
+  return {kind,lodging,start,end,icon:lodging?'bed':'pin',
+    out:start+' 출발',
+    back:end?end.name+' 도착':lodging?start+' 복귀':start+' 도착',
+    returnPoint:end||t?.lodging};
+}
+function setEndPoint(p,name='') {
+  endPoint=p?{name:(name||p.name||'귀가 지점').slice(0,100),lat:+p.lat,lon:+p.lon}:null;
+  $('endResults').replaceChildren();
+  if(endPoint) $('endName').value=endPoint.name;
+  $('endChosen').textContent=endPoint?`${endPoint.name} · ${endPoint.lat.toFixed(5)}, ${endPoint.lon.toFixed(5)}`
+    +(p.approximate?' · 대략적인 위치예요. 다시 검색해 정확한 지점을 골라 주세요.':''):'';
+  $('clearEnd').hidden=!endPoint;
+  if(endPoint) $('endBox').open=true;
+  preview();
+}
+function searchEnd() {
+  const q=val('endName');
+  if(!q) return $('endName').focus();
+  const point=readPoint(q);
+  if(point) return setEndPoint(point,'귀가 지점');
+  run('귀가 지점을 찾고 있어요',async()=>{
+    try {
+      const list=await findLocations(q,'place',destination.countryCode,destination);
+      showMatches('endResults',list,p=>setEndPoint(p,p.approximate?q:p.name),'검색 결과가 없어요. 역 이름을 다시 입력하거나 좌표를 붙여 넣어 주세요.',destination);
+    } catch(e) { $('endResults').textContent=e.message; }
+  });
+}
+// 날짜와 기준점 선택에 맞춰 숙소 칸의 이름, 체크인 칸, 귀가 지점 칸을 바꾼다.
+function syncBase() {
+  const day=sameDayForm(), kind=formBase(), lodging=kind==='LODGING';
+  if(kind!==shownBase) {
+    const before=shownBase;
+    shownBase=kind;
+    // 역이나 출발 위치를 숙소로, 숙소를 역으로 그대로 쓰면 없는 숙소 예약이나 엉뚱한 출발점이 생긴다.
+    clearHotel();
+    $('hotel').value=kind==='STATION'?val('arrivalStation'):'';
+    showAddress(lodging?`${baseNames[before]} 정보는 숙소로 쓰지 않아요. 1박 이상이라 묵을 숙소를 입력해 주세요.`
+      :'출발할 곳을 검색하거나 지도에서 눌러 주세요.');
+  }
+  $('baseChoice').hidden=!day;
+  $('endBox').hidden=!day;
+  if(!day && endPoint) { endPoint=null; $('endName').value=''; $('endChosen').textContent=''; $('clearEnd').hidden=true; }
+  $('baseLegend').textContent=lodging?'숙소':kind==='STATION'?'출발하는 역·공항':'출발 위치';
+  const legendIcon=$('baseLegend').previousElementSibling;
+  const iconName=lodging?'bed':'pin';
+  if(legendIcon && legendIcon.dataset.icon!==iconName) { legendIcon.dataset.icon=iconName; legendIcon.innerHTML=icon(iconName,22); }
+  const label=lodging?'숙소 이름 또는 주소':kind==='STATION'?'도착역·공항 이름':'출발할 장소 이름 또는 주소';
+  $('hotel').placeholder=label;
+  $('hotel').setAttribute('aria-label',label);
+  $('findHotel').textContent=lodging?'숙소 검색':'위치 검색';
+  $('area').hidden=!lodging || !Object.keys(areas()).length;
+  $('baseHint').hidden=lodging;
+  $('baseHint').textContent=lodging?'':'숙소 예약은 만들지 않아요. 이름만으로는 위치가 모호하니 검색 결과나 지도에서 정확한 지점을 골라 주세요.';
+  for(const id of ['checkIn','checkOut']) {
+    $(id).disabled=!lodging;
+    if(!lodging) $(id).value='';
+  }
+  $('stayHint').textContent=lodging?'숙소에 짐을 맡길 수 있다고 가정해요. 체크인·아웃 시각은 방문 일정을 제한하지 않아요.'
+    :'숙소 없이 다니는 당일치기라 체크인·체크아웃은 쓰지 않아요.';
+}
+function changeBase() {
+  const kind=formBase();
+  // 기준점 종류가 바뀌면 이전 좌표는 다른 곳의 위치이므로 지우고 다시 고르게 한다.
+  clearHotel();
+  $('hotel').value=kind==='STATION'?val('arrivalStation'):'';
+  shownBase=kind;
+  syncBase();
+  if(kind!=='LODGING') {
+    $('area').value='pin';
+    setPicker();
+    showAddress(kind==='STATION'&&val('hotel')?'위치 검색을 눌러 정확한 역·공항 지점을 골라 주세요.':'출발할 곳을 검색하거나 지도에서 눌러 주세요.');
+  }
+  refreshLinks();
+}
 function localNow(zone) {
   const parts = new Intl.DateTimeFormat('sv-SE',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
     hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts();
@@ -100,6 +185,10 @@ function showMatches(id,items,choose,empty,center) {
     box.append(row);
   });
 }
+function clearEnd() {
+  $('endName').value='';
+  setEndPoint(null);
+}
 function clearHotel() {
   hotelAddress='';
   for(const id of ['lat','lon','hotelCoords']) $(id).value='';
@@ -137,6 +226,7 @@ function selectCity(place) {
     $('arrivalStation').value=$('departureStation').value='';
     $('hotel').value='';
     clearHotel();
+    clearEnd();
   } else setAreas(val('area'));
   refreshLinks();
   preview();
@@ -256,11 +346,14 @@ function initLocations() {
   selectCity(presets[0]);
   $('findCity').onclick=searchCity;
   $('findHotel').onclick=()=>searchHotel();
+  $('findEnd').onclick=searchEnd;
+  $('clearEnd').onclick=clearEnd;
+  for(const r of $('reservations').elements.baseKind) r.onchange=changeBase;
   $('postcode').onclick=openPostcode;
   $('refineButton').onclick=findCandidatePoint;
   $('useHotelCoords').onclick=()=>applyCoordinates(false);
   $('usePlaceCoords').onclick=()=>applyCoordinates(true);
-  for(const [id,button] of Object.entries({citySearch:'findCity',hotel:'findHotel',hotelCoords:'useHotelCoords',placeCoords:'usePlaceCoords',refineQuery:'refineButton'})){
+  for(const [id,button] of Object.entries({citySearch:'findCity',hotel:'findHotel',endName:'findEnd',hotelCoords:'useHotelCoords',placeCoords:'usePlaceCoords',refineQuery:'refineButton'})){
     $(id).onkeydown=e=>{
       if(e.key==='Enter'&&!e.isComposing){e.preventDefault();$(button).click();}
     };
@@ -273,7 +366,20 @@ function initLocations() {
   $('hotel').oninput=()=>{
     refreshLinks();
     $('hotelResults').replaceChildren();
-    if(hotelAddress&&val('area')==='pin') showAddress('숙소명이 바뀌었어요. 기존 위치를 유지하려면 그대로 저장하고, 다른 숙소라면 다시 검색하세요.');
+    if(formBase()!=='LODGING' && val('lat')) {
+      // 숙소가 아닌 출발점은 이름이 바뀌면 위치를 다시 확인받는다.
+      for(const id of ['lat','lon']) $(id).value='';
+      hotelAddress='';
+      showAddress('이름이 바뀌었어요. 위치 검색으로 정확한 지점을 다시 골라 주세요.');
+    } else if(hotelAddress&&val('area')==='pin') showAddress('숙소명이 바뀌었어요. 기존 위치를 유지하려면 그대로 저장하고, 다른 숙소라면 다시 검색하세요.');
+  };
+  $('endName').oninput=()=>{
+    $('endName').setCustomValidity('');
+    if(endPoint && val('endName')!==endPoint.name) {
+      endPoint=null;
+      $('clearEnd').hidden=true;
+      $('endChosen').textContent='이름이 바뀌었어요. 위치 검색으로 정확한 귀가 지점을 골라 주세요.';
+    }
   };
   $('query').oninput=refreshLinks;
 }

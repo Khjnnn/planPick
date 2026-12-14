@@ -45,17 +45,21 @@ async function api(path, method='GET', body) {
   // 연결이 멈추면 화면이 계속 잠겨 있으므로 시간을 정해 끊는다. AI 일정·자료 분석은 오래 걸릴 수 있어 넉넉히 둔다.
   const slow=/\/(plan|fact-check|sources|bookings)/.test(path);
   const control=new AbortController();
-  const timer=setTimeout(()=>control.abort(), slow?300000:60000);
+  // 자동 검증에서 두 갈래(헤더 전 멈춤, 본문 중간 멈춤)를 짧게 재현할 수 있도록 제한 시간을 바꿀 수 있게 둔다.
+  const limit=Number(window.__apiTimeoutMs)||(slow?300000:60000);
+  const timer=setTimeout(()=>control.abort(), limit);
   init.signal=control.signal;
-  let res, data;
+  const stalled='응답이 너무 오래 걸려 기다리기를 멈췄어요. 잠시 뒤 새로고침해서 결과를 확인해 주세요.';
+  let res, data=null;
   try {
     res=await fetch('/api'+path,init);
-    data=await res.json().catch(()=>null);
   } catch {
-    throw new Error(control.signal.aborted
-      ? '응답이 너무 오래 걸려 기다리기를 멈췄어요. 잠시 뒤 새로고침해서 결과를 확인해 주세요.'
-      : '서버에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요.');
-  } finally { clearTimeout(timer); }
+    clearTimeout(timer);
+    throw new Error(control.signal.aborted ? stalled : '서버에 연결할 수 없어요. 연결을 확인하고 다시 시도해 주세요.');
+  }
+  // 헤더를 받은 뒤 본문을 읽다가 멈춰도 시간 초과로 안내한다. 본문을 다 읽었으면 그 결과를 쓴다.
+  try { data=await res.json(); } catch { data=null; } finally { clearTimeout(timer); }
+  if (!data && control.signal.aborted) throw new Error(stalled);
   if (!res.ok || !data) {
     const error=new Error(data?.error || '요청을 처리하지 못했어요. 다시 시도해 주세요.');
     error.status=res.status;
@@ -126,7 +130,8 @@ function setPicker() {
   const isPin=val('area')==='pin';
   $('picker').hidden=!isPin;
   $('lat').disabled=$('lon').disabled=!isPin;
-  $('lat').required=$('lon').required=isPin;
+  // 숙소가 아닌 출발점은 저장할 때 직접 확인해 검색 결과를 보여 주므로 브라우저 기본 경고를 쓰지 않는다.
+  $('lat').required=$('lon').required=isPin && formBase()==='LODGING';
   if(!isPin) {
     $('hotelCoords').setCustomValidity('');
     $('chosenAddress').textContent=val('area')?val('area')+' 중심을 숙소로 사용해요.':'';
@@ -139,7 +144,8 @@ function timeOf(kind) {
   return date && time ? date+'T'+time : '';
 }
 function preview() {
-  const a=timeOf('arrival'), b=timeOf('departure');
+  syncBase();
+  const a=timeOf('arrival'), b=timeOf('departure'), base=formBase();
   const days=a&&b ? (Date.parse(b.slice(0,10))-Date.parse(a.slice(0,10)))/86400000+1 : 0;
   const length=days>0 && days<=7 ? days===1 ? '당일 여행' : `${days-1}박 ${days}일` : '여행 기간 미정';
   const first=val('dayStart'), last=val('dayEnd');
@@ -165,7 +171,8 @@ function preview() {
     </div><div class="ticketBody">
       ${text(arrive[0]==='항공'?'land':'pin',esc(val('arrivalStation')||'여행지')+' 도착 · '+arrive[0],a && pretty(a))}
       ${text(depart[0]==='항공'?'lift':'pin',esc(val('departureStation')||'여행지')+' 출발 · '+depart[0],b && pretty(b))}
-      ${text('bed','숙소',val('hotel'))}
+      ${text(base==='LODGING'?'bed':'pin',baseNames[base],val('hotel'))}
+      ${endPoint?text('pin','귀가 지점',endPoint.name):''}
     </div><div class="ticketFoot"><h3>여행 가능 시간</h3>
       ${rows.join('') || '<p>교통편을 입력하면 시간대를 보여드려요.</p>'}
     </div></div>
@@ -212,7 +219,10 @@ $('demo').onclick=()=>{
   $('arrivalTime').value='10:00';
   $('departureDate').value=datePlus(today,5);
   $('departureTime').value='19:30';
+  $('reservations').elements.baseKind.value='LODGING';
+  shownBase='LODGING';
   clearHotel();
+  clearEnd();
   const first=Object.keys(areas())[0];
   $('hotel').value=(first||city())+' 예시 호텔';
   refreshLinks();
@@ -232,6 +242,11 @@ function loadForm() {
     $(type+'Date').value=c[type].slice(0,10);
     $(type+'Time').value=fmt(c[type]);
   }
+  const base=tripBase();
+  $('reservations').elements.baseKind.value=base.kind;
+  shownBase=base.kind;
+  $('endName').value='';
+  setEndPoint(base.end);
   $('lat').value=trip.lodging.lat;
   $('lon').value=trip.lodging.lon;
   $('hotel').value=trip.lodging.name;
@@ -247,7 +262,7 @@ function loadForm() {
   $('checkIn').value=h?.start?.slice(0,16)||'';
   $('checkOut').value=h?.end?.slice(0,16)||'';
   hotelAddress=h?.address==='pin'?'':h?.address||'';
-  setAreas(Object.hasOwn(areas(),hotelAddress)?hotelAddress:'pin');
+  setAreas(base.lodging&&Object.hasOwn(areas(),hotelAddress)?hotelAddress:'pin');
   if(val('area')==='pin') showAddress();
   refreshLinks();
   $('cancelEdit').hidden=false;
@@ -290,6 +305,24 @@ $('reservations').onsubmit=e=>{
     message('검색 결과에서 여행할 도시를 선택해 주세요.','formError');
     return searchCity();
   }
+  const base=formBase();
+  if(!val('hotel')) {
+    message(baseNames[base]+' 이름을 입력해 주세요.','formError');
+    return $('hotel').focus();
+  }
+  // 숙소가 아닌 출발점은 동네 중심을 쓰지 않고, 검색 결과나 지도에서 고른 정확한 지점만 받는다.
+  if(base!=='LODGING' && (area!=='pin' || !val('lat') || !val('lon'))) {
+    message(baseNames[base]+'의 정확한 위치를 검색 결과나 지도에서 골라 주세요.','formError');
+    $('area').value='pin';
+    setPicker();
+    $('hotel').scrollIntoView({block:'center'});
+    return searchHotel();
+  }
+  if(sameDayForm() && val('endName') && !endPoint) {
+    message('귀가 지점은 검색 결과에서 정확한 위치를 골라 주세요. 출발한 곳으로 돌아온다면 칸을 비워 주세요.','formError');
+    $('endBox').open=true;
+    return searchEnd();
+  }
   if(!area) {
     $('area').value='pin';
     setPicker();
@@ -303,12 +336,16 @@ $('reservations').onsubmit=e=>{
     arrivalMode:val('arrivalMode'), departureMode:val('departureMode'),
     arrivalStation:val('arrivalStation'),departureStation:val('departureStation'),
     dayStart:val('dayStart'),dayEnd:val('dayEnd'),scenario:val('scenario'),pace:val('pace'),
-    checkIn:val('checkIn')||null,checkOut:val('checkOut')||null,interests,notes:val('notes')};
+    checkIn:base==='LODGING'&&val('checkIn')||null,checkOut:base==='LODGING'&&val('checkOut')||null,interests,notes:val('notes'),
+    baseKind:base};
+  if(sameDayForm() && endPoint) Object.assign(body,{endName:endPoint.name,endLat:endPoint.lat,endLon:endPoint.lon});
   if(departure<=arrival) return message('오는 편 출발은 도착 이후여야 해요. 날짜와 시각을 확인해 주세요.','formError');
-  if(!body.lodgingName) return message('숙소 이름을 입력해 주세요.','formError');
   if(interests.length>5) return message('관심사는 5개까지 입력해 주세요.','formError');
-  body.confirmDistance=checkDistance(destination,body,city()+' 중심');
-  if(body.confirmDistance===null) return;
+  const farBase=checkDistance(destination,body,city()+' 중심');
+  if(farBase===null) return;
+  const farEnd=body.endName?checkDistance(destination,endPoint,city()+' 중심'):false;
+  if(farEnd===null) return;
+  body.confirmDistance=farBase||farEnd;
   const editing=trip && trip.request.city===city() && trip.destination.countryCode===destination.countryCode;
   if(trip&&!editing&&!confirm('다른 여행지로 새 일정을 시작할까요? 현재 선택한 장소와 링크는 새 일정에 옮겨지지 않아요.')) return;
   // 교통편·숙소를 저장하면 서버가 만들어 둔 자동 일정과 사실 확인 결과를 지우므로 먼저 알린다.
@@ -330,12 +367,15 @@ const credit = ` · ${link('https://open-meteo.com/','Open-Meteo')} (${link('htt
 const selected = ()=>trip.candidates.filter(c=>c.selected);
 const tripLine = ()=>`${pretty(trip.constraints.arrival)} ${modes[trip.constraints.arrivalMode][0]} 도착 – ${pretty(trip.constraints.departure)} ${modes[trip.constraints.departureMode][0]} 출발`;
 const baseLine = ()=>{
-  const h=hotelBooking();
+  const h=hotelBooking(), base=tripBase();
+  if(!base.lodging) return `${baseNames[base.kind]} ${base.start}에서 출발`+(base.end?` · ${base.end.name}에서 귀가`:' · 같은 곳으로 귀가')+' · 숙소 없음';
   return `${trip.lodging.name} · ${h?.address && h.address!=='pin'?h.address+' 근처':'직접 지정한 위치'}`
-    +(h?.start?' · 체크인 '+pretty(h.start):'')+(h?.end?' · 체크아웃 '+pretty(h.end):'');
+    +(h?.start?' · 체크인 '+pretty(h.start):'')+(h?.end?' · 체크아웃 '+pretty(h.end):'')
+    +(base.end?` · ${base.end.name}에서 귀가`:'');
 };
 function renderChoices() {
   const picks=selected();
+  $('sortCandidates').options[0].text=tripBase().lodging?'숙소 가까운 순':'출발 지점 가까운 순';
   const needsPlace=!picks.length && !trip.hasCatalog;
   $('phoneGenerate').textContent=picks.length?'일정 만들기 · '+picks.length+'곳 선택':needsPlace?'먼저 방문할 장소를 선택하세요':'추천으로 일정 만들기';
   $('phoneGenerate').disabled=needsPlace;
@@ -351,7 +391,7 @@ function renderChoices() {
     <h2>꼭 갈 곳 <span class="blue">${picks.length}</span></h2>
     ${picks.map(c=>`<div class="spread"><b>${tag(candidateType(c))} ${esc(c.name)}</b>
       <button class="plain" data-remove="${esc(c.id)}" aria-label="${esc(c.name)} 선택 해제">해제</button></div>`).join('')||
-      (needsPlace?'<p>방문할 장소를 한 곳 이상 담아 주세요.</p>':'<p>선택한 곳이 없으면 숙소 근처부터 추천해요.</p>')}
+      (needsPlace?'<p>방문할 장소를 한 곳 이상 담아 주세요.</p>':`<p>선택한 곳이 없으면 ${esc(tripBase().start)} 근처부터 추천해요.</p>`)}
     ${statusInfo.claude?`<label>일정 생성 방식<select id="engine">
       <option value="baseline">기본 플래너</option><option value="claude">Claude</option></select></label>`:''}
     <button class="primary" id="generate" ${needsPlace?'disabled':''}>일정 만들기 ${icon('arrow',18)}</button>
@@ -361,7 +401,7 @@ function renderChoices() {
     $('engine').value=engine;
     $('engine').onchange=()=>{engine=val('engine');};
   }
-  $('generate').onclick=()=>run('숙소로 돌아오는 시간까지 계산하고 있어요',async()=>{
+  $('generate').onclick=()=>run(`${tripBase().lodging?'숙소로 돌아오는':'귀가하는'} 시간까지 계산하고 있어요`,async()=>{
     trip=await api(url('/plan?engine='+engine),'POST');
     dayNo=1;
     await showPlan();
@@ -507,7 +547,7 @@ function leg(l) {
 }
 const timeOffset=(t,n)=>new Date(Date.parse('2000-01-01T'+t+'Z')+n*60000).toISOString().slice(11,16);
 function timeline(d) {
-  const c=trip.constraints, hotel=esc(trip.lodging.name);
+  const c=trip.constraints, base=tripBase();
   const edge=(t,name,i)=>`<div class="place"><div class="number home">${icon(i,16)}</div><div class="row"><time>${esc(t)}</time><b>${name}</b></div></div>`;
   const air=(t,name,i)=>`<div class="metadata">${edge(t,name,i)}</div>`;
   const inStop=trip.bookings.find(b=>b.kind!=='HOTEL'&&b.end?.slice(0,16)===c.arrival.slice(0,16))?.to;
@@ -517,12 +557,12 @@ function timeline(d) {
     const first=d.stops[0],last=d.stops.at(-1);
     const leave=d.fromLodging && first.start?.match(/^\d\d:\d\d$/)?timeOffset(first.start,-d.fromLodging.minutes):'';
     const back=d.toLodging && last.end?timeOffset(last.end,d.toLodging.minutes):'';
-    html+=`<div class="timeline">${edge(leave,hotel+' 출발','bed')}${leg(d.fromLodging)}`;
+    html+=`<div class="timeline">${edge(leave,esc(base.out),base.icon)}${leg(d.fromLodging)}`;
     html+=d.stops.map(s=>`<div class="place"><div class="number">${s.order}</div><div>
       <div class="row"><time>${esc(s.start)}–${esc(s.end)}</time><strong>${esc(s.name)}</strong>${s.selectedByUser?'<span class="pill">꼭 갈 곳</span>':''}</div>
       <small>${tag(candidateType(trip.candidates.find(c=>c.placeId===s.placeId)||s))} · ${s.durationMinutes}분 ${s.indoor?' · 실내':''}${s.note?' · '+esc(s.note):''}</small>
       ${reviewBadge(s.placeId)}${visitInfo(s.placeId)}</div></div>${leg(s.legToNext)}`).join('');
-    html+=leg(d.toLodging)+edge(back,hotel+' 복귀','bed')+'</div>';
+    html+=leg(d.toLodging)+edge(back,esc(base.back),base.end?'pin':base.icon)+'</div>';
   } else html+='<p class="notice">방문 일정이 없는 날이에요.</p>';
   if(d.dayNo===trip.request.days) html+=air(fmt(c.departure),esc(outStop||'돌아가는 편')+' 출발 · '+modes[c.departureMode][0],c.departureMode==='FLIGHT'?'lift':'pin');
   return html;
@@ -701,11 +741,18 @@ function drawPin(custom=false){
     }
   });
 }
+// 지도와 약도에 쓰는 출발점·방문지·귀가 지점 목록. 다른 곳에서 귀가하면 경로를 닫지 않는다.
+function routeStops(stops) {
+  const base=tripBase();
+  const list=[{...trip.lodging,name:base.start,badge:base.lodging?'숙':'출'},...stops];
+  if(base.end&&stops.length) list.push({...base.end,badge:'끝',finish:true});
+  return list;
+}
 function drawRoute(day) {
   const node=$('routeMap');
   tripMaps.render({
     node,note:node.nextElementSibling,country:trip.destination.countryCode,center:trip.lodging,
-    stops:[{...trip.lodging,name:trip.lodgingName||'숙소'},...day.stops]
+    stops:routeStops(day.stops)
   });
 }
 // 저장된 여행 목록. 지우기는 제공하지 않는다(파일은 사용자가 직접 관리).

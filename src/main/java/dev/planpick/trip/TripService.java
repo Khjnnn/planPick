@@ -186,6 +186,7 @@ public class TripService {
         if (r.startDate() == null || r.days() < 1 || r.days() > 7 || !r.dayStart().isBefore(r.dayEnd())) {
             throw new IllegalArgumentException("백업 파일의 여행 날짜 정보가 올바르지 않아요.");
         }
+        checkImportedBase(snap);
         TripSession s = TripSession.restore(snap.withId(UUID.randomUUID().toString(), java.time.Instant.now()), places);
         trips.put(s.id, s);
         synchronized (s) {
@@ -218,6 +219,9 @@ public class TripService {
                 ? Destination.fromCatalog(request.city(), places) : input.destination();
         ZoneId zone = destination.zone();
         GeoPoint point = Destination.checkedPoint(destination.center(), input.lat(), input.lon(), input.confirmDistance());
+        GeoPoint finish = input.hasEnd()
+                ? Destination.checkedPoint(destination.center(), input.endLat(), input.endLon(), input.confirmDistance())
+                : null;
         List<Booking> bookings = input.bookings();
         MoveScenario scenario = input.scenario() == null ? MoveScenario.BALANCED : input.scenario();
         TripSession s = id == null ? new TripSession(UUID.randomUUID().toString(), request, scenario, places, destination) : session(id);
@@ -248,6 +252,9 @@ public class TripService {
             s.lodging = point;
             lookups.enqueue(s);
             s.lodgingName = input.lodgingName().strip();
+            s.baseKind = input.baseKind();
+            s.finish = finish;
+            s.finishName = finish == null ? null : input.endName();
             s.bookings.clear();
             s.bookings.addAll(bookings);
             refreshManual(s);
@@ -491,6 +498,9 @@ public class TripService {
             if (c.selected() != selected) {
                 s.invalidatePlan();
                 s.candidates.put(candidateId, c.withSelected(selected));
+                if (selected) {
+                    s.markSelected(candidateId);
+                }
             }
             return view(s);
         }
@@ -512,6 +522,33 @@ public class TripService {
         return addBooking(s, BookingMapper.toBooking(previewBooking(image, contentType), "capture"));
     }
 
+    /** 화면에서 저장할 때와 같은 출발·귀가 지점 규칙을 백업 파일에도 적용한다. */
+    private static void checkImportedBase(TripSnapshot snap) {
+        TripBase base = snap.base();
+        if (base == null) {
+            return;
+        }
+        boolean sameDay = snap.request().days() == 1;
+        if (base.kind() != TripBase.Kind.LODGING) {
+            if (!sameDay) {
+                throw new IllegalArgumentException("백업 파일의 출발 지점 정보가 올바르지 않아요. 숙소 없이 시작하는 일정은 당일치기에서만 쓸 수 있어요.");
+            }
+            if (snap.bookings() != null && snap.bookings().stream().anyMatch(b -> b.kind() == BookingExtraction.Kind.HOTEL)) {
+                throw new IllegalArgumentException("백업 파일의 출발 지점 정보가 올바르지 않아요. 숙소 없이 시작하는 일정에 숙소 예약이 들어 있어요.");
+            }
+        }
+        if (base.finish() != null) {
+            if (!sameDay || base.finishName() == null || base.finishName().isBlank()) {
+                throw new IllegalArgumentException("백업 파일의 귀가 지점 정보가 올바르지 않아요.");
+            }
+            try {
+                Destination.checkedPoint(snap.destination().center(), base.finish().lat(), base.finish().lon(), true);
+            } catch (RuntimeException e) {
+                throw new IllegalArgumentException("백업 파일의 귀가 지점 정보가 올바르지 않아요.");
+            }
+        }
+    }
+
     public Views.TripView addBookingManual(String id, BookingExtraction e) {
         return addBooking(session(id), BookingMapper.toBooking(e, "manual"));
     }
@@ -522,6 +559,10 @@ public class TripService {
                     || b.kind().isTransport() && b.start() == null && b.end() == null
                     || b.kind() == BookingExtraction.Kind.HOTEL && b.title().isBlank()) {
                 throw new IllegalArgumentException("교통편 시각이나 숙소 이름을 확인해 주세요.");
+            }
+            if (b.kind() == BookingExtraction.Kind.HOTEL && !s.hasLodgingBase()) {
+                // 역이나 고른 위치에서 시작하는 당일치기에 숙소 예약을 끼우면 기준점이 섞인다.
+                throw new IllegalArgumentException("숙소 없이 시작하는 당일치기에는 숙소 예약을 추가할 수 없어요. 숙소를 쓰려면 예약 정보 수정에서 출발 지점을 숙소로 바꿔 주세요.");
             }
             if (b.kind() == BookingExtraction.Kind.HOTEL && s.bookings.stream().anyMatch(x -> x.kind() == b.kind())) {
                 throw new IllegalArgumentException("기존 숙소를 먼저 삭제해 주세요.");
@@ -546,7 +587,7 @@ public class TripService {
                     .orElseThrow(() -> new NotFoundException("예약을 찾을 수 없습니다."));
             s.invalidatePlan();
             s.bookings.remove(booking);
-            if (booking.kind() == BookingExtraction.Kind.HOTEL) {
+            if (booking.kind() == BookingExtraction.Kind.HOTEL && s.hasLodgingBase()) {
                 s.lodging = null;
                 s.lodgingName = null;
             }
@@ -561,6 +602,7 @@ public class TripService {
             s.invalidatePlan();
             s.lodging = point;
             s.lodgingName = name == null || name.isBlank() ? "숙소" : name.strip();
+            s.baseKind = TripBase.Kind.LODGING;
             return view(s);
         }
     }
@@ -570,7 +612,7 @@ public class TripService {
     private static void requireReservations(PlanningContext ctx) {
         TravelConstraints c = ctx.constraints();
         if (c.arrival() == null || c.departure() == null || !c.hasLodging()) {
-            throw new IllegalStateException("도착·출발 교통편과 숙소 위치를 먼저 입력해 주세요.");
+            throw new IllegalStateException("도착·출발 교통편과 숙소(또는 당일치기 출발 위치)를 먼저 입력해 주세요.");
         }
         if (!c.arrival().toLocalDate().equals(ctx.trip().startDate())
                 || !c.departure().toLocalDate().equals(ctx.trip().endDate())
@@ -772,7 +814,7 @@ public class TripService {
                     legs.add(d.fromLodging());
                     String leave = LocalTime.parse(d.stops().getFirst().start())
                             .minusMinutes(d.fromLodging().minutes()).toString();
-                    rows.add(boundary(leave, s.lodgingName, "숙소 출발", "", d.fromLodging()));
+                    rows.add(boundary(leave, s.baseName(), s.hasLodgingBase() ? "숙소 출발" : "출발", "", d.fromLodging()));
                 }
                 for (Views.StopView st : d.stops()) {
                     Views.LegView leg = st.legToNext() == null ? d.toLodging() : st.legToNext();
@@ -786,7 +828,10 @@ public class TripService {
                 }
                 if (d.toLodging() != null) {
                     String back = LocalTime.parse(d.stops().getLast().end()).plusMinutes(d.toLodging().minutes()).toString();
-                    rows.add(boundary(back, s.lodgingName, "숙소 복귀", "", null));
+                    TravelConstraints tc = context(s).constraints();
+                    LocalDate day = LocalDate.parse(d.date());
+                    rows.add(boundary(back, tc.returnName(day),
+                            s.hasLodgingBase() && !tc.endsElsewhere(day) ? "숙소 복귀" : "도착", "", null));
                 }
                 if (d.dayNo() == s.request.days()) {
                     rows.add(boundary(flights.departure().substring(11, 16), departureStation + " 출발",
@@ -804,7 +849,7 @@ public class TripService {
                 days.add(new Views.SummaryDay(d.dayNo(), d.date(), d.weekday(), d.theme(), w, rows, walk, fare, taxi));
             }
             return new Views.Summary(s.id, s.request.city(), s.confirmedAt.toString(), days, flights,
-                    new Views.LodgingView(s.lodgingName, s.lodging.lat(), s.lodging.lon()), s.destination);
+                    lodgingView(s), s.destination);
         }
     }
 
@@ -912,7 +957,7 @@ public class TripService {
                     label = last.get().name();
                 } else if (s.lodging != null) {
                     here = s.lodging;
-                    label = s.lodgingName;
+                    label = s.baseName();
                 } else {
                     here = null;
                     label = "출발지 미정";
@@ -954,11 +999,13 @@ public class TripService {
                     start = date.atTime(p.opens());
                 }
                 LocalDateTime end = start.plusMinutes(st.durationMinutes());
-                int back = s.lodging == null ? 0 : estimator.estimate(st.placeId(), to, TravelConstraints.LODGING_ID,
-                        s.lodging, scenario).recommended().minutes();
+                GeoPoint home = ctx.constraints().returnPoint(date);
+                int back = home == null ? 0 : estimator.estimate(st.placeId(), to, ctx.constraints().returnId(date),
+                        home, scenario).recommended().minutes();
                 String status = "OK";
                 if (end.plusMinutes(back).isAfter(dayEnd)) {
-                    status = "오늘 숙소 복귀 시간 초과";
+                    status = s.hasLodgingBase() && !ctx.constraints().endsElsewhere(date)
+                            ? "오늘 숙소 복귀 시간 초과" : "오늘 " + ctx.constraints().returnName(date) + " 도착 시간 초과";
                 } else if (hasHours && !overnight && end.isAfter(date.atTime(p.closes()))) {
                     status = start.isBefore(date.atTime(p.closes())) ? "마감 전에 다 못 봐요" : "도착하면 문을 닫아요";
                 }
@@ -1013,7 +1060,7 @@ public class TripService {
     private static String tip(int delay, List<Views.RetimedStop> retimed, List<Views.StopView> remaining) {
         long trouble = retimed.stream().filter(r -> !r.status().equals("OK")).count();
         if (trouble == retimed.size()) {
-            return "남은 장소를 방문하면 제시간에 돌아오기 어려워요. 숙소 복귀와 교통편 시각을 먼저 확인해 주세요.";
+            return "남은 장소를 방문하면 제시간에 돌아오기 어려워요. 숙소나 귀가 지점에 도착하는 시각과 교통편 시각을 먼저 확인해 주세요.";
         }
         if (trouble > 0) {
             Optional<Views.StopView> skippable = remaining.stream()
@@ -1032,13 +1079,23 @@ public class TripService {
 
     // ---------- 내부 ----------
 
+    static Views.LodgingView lodgingView(TripSession s) {
+        if (s.lodging == null) {
+            return null;
+        }
+        Views.PointView end = s.finish == null ? null : new Views.PointView(s.finishName, s.finish.lat(), s.finish.lon());
+        return new Views.LodgingView(s.lodgingName, s.lodging.lat(), s.lodging.lon(), s.baseKind.name(),
+                TripBase.label(s.baseKind), end);
+    }
+
     PlanningContext context(TripSession s) {
-        Set<String> must = s.candidates.values().stream().filter(Candidate::selected).map(Candidate::placeId)
+        // 고른 순서가 곧 우선순위다. 모두 넣을 수 없을 때 먼저 고른 장소를 남긴다.
+        Set<String> must = s.selectionOrder().stream().map(s.candidates::get).map(Candidate::placeId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         TravelConstraints constraints = BookingMapper.constraints(s.bookings, s.request.endDate(), s.lodging);
-        if (s.lodgingName != null) {
+        if (s.lodgingName != null || s.finish != null) {
             constraints = new TravelConstraints(constraints.arrival(), constraints.departure(), constraints.lodging(),
-                    s.lodgingName, constraints.arrivalMode(), constraints.departureMode());
+                    s.lodgingName, constraints.arrivalMode(), constraints.departureMode(), s.finish, s.finishName);
         }
         return new PlanningContext(s.request, s.places, s.weather, must, constraints, s.scenario, s.destination.domestic());
     }
@@ -1075,8 +1132,7 @@ public class TripService {
         List<WeatherDay> weather = ctx.dates().stream().map(s.weather::get).filter(java.util.Objects::nonNull).toList();
         return new Views.TripView(s.id, s.request, s.scenario.name(), s.status.name(),
                 List.copyOf(s.candidates.values()), List.copyOf(s.sources), List.copyOf(s.bookings),
-                s.lodging == null ? null : new Views.LodgingView(s.lodgingName, s.lodging.lat(), s.lodging.lon()),
-                cv, weather, plan, Map.copyOf(s.factChecks), suggestions(s, plan),
+                lodgingView(s), cv, weather, plan, Map.copyOf(s.factChecks), suggestions(s, plan),
                 s.confirmedAt == null ? null : s.confirmedAt.toString(), s.destination, s.places.hasCatalog(),
                 Map.copyOf(s.locations), s.manual, windows(ctx));
     }
@@ -1141,10 +1197,12 @@ public class TripService {
                     Views.StopView last = stops.getLast();
                     GeoPoint start = new GeoPoint(first.lat(), first.lon());
                     GeoPoint end = new GeoPoint(last.lat(), last.lon());
-                    out = legView(s, s.lodgingName, s.lodging, first.name(), start,
+                    TravelConstraints tc = ctx.constraints();
+                    GeoPoint home = tc.returnPoint(date) == null ? s.lodging : tc.returnPoint(date);
+                    out = legView(s, s.baseName(), s.lodging, first.name(), start,
                             estimator.estimate(TravelConstraints.LODGING_ID, s.lodging, first.placeId(), start, scenario));
-                    back = legView(s, last.name(), end, s.lodgingName, s.lodging,
-                            estimator.estimate(last.placeId(), end, TravelConstraints.LODGING_ID, s.lodging, scenario));
+                    back = legView(s, last.name(), end, tc.returnName(date), home,
+                            estimator.estimate(last.placeId(), end, tc.returnId(date), home, scenario));
                 }
                 days.add(new Views.DayView(dayNo, d.date(), weekday(date.getDayOfWeek()), d.theme(),
                         s.weather.get(date), stops, out, back,

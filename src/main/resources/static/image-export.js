@@ -89,7 +89,7 @@ const tripImages=(()=>{
   }
 
   function summarySheet(days){
-    const sheet=newSheet('일정 요약표',trip.request.days+'일 여행 · 숙소 '+trip.lodging.name);
+    const sheet=newSheet('일정 요약표',trip.request.days+'일 여행 · '+baseLine());
     for(const day of days) sheet.append(expanded(day));
     return sheet;
   }
@@ -183,7 +183,7 @@ const tripImages=(()=>{
   }
 
   async function daily(day,map){
-    if(!map) map={canvas:routeSketch(trip.lodging,day.stops),caption:'동선 약도 · 숙소와 방문지를 직선으로 연결했어요. 실제 이동 경로와 다를 수 있어요.'};
+    if(!map) map={canvas:routeSketch({...trip.lodging,name:tripBase().start},day.stops,undefined,undefined,tripBase().end),caption:`동선 약도 · ${tripBase().lodging?'숙소':'출발·귀가 지점'}와 방문지를 직선으로 연결했어요. 실제 이동 경로와 다를 수 있어요.`};
     const name=fileName(`${String(day.dayNo).padStart(2,'0')}일차-${day.date}`);
     try {
       const blob=await png(daySheet(day,map),map.canvas);

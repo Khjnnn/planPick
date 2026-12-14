@@ -26,11 +26,40 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
                          @Size(max = 1000) String notes, LocalDateTime checkIn, LocalDateTime checkOut,
                          @Valid Destination destination, TransportType arrivalMode, TransportType departureMode,
                          @Size(max = 100) String arrivalStation, @Size(max = 100) String departureStation,
-                         boolean confirmDistance) {
+                         boolean confirmDistance, TripBase.Kind baseKind, @Size(max = 100) String endName,
+                         Double endLat, Double endLon) {
 
     public BookedTrip {
         arrivalMode = arrivalMode == null ? TransportType.FLIGHT : arrivalMode;
         departureMode = departureMode == null ? TransportType.FLIGHT : departureMode;
+        baseKind = baseKind == null ? TripBase.Kind.LODGING : baseKind;
+        endName = endName == null || endName.isBlank() ? null : endName.strip();
+    }
+
+    boolean sameDay() {
+        return arrival.toLocalDate().equals(departure.toLocalDate());
+    }
+
+    boolean hasEnd() {
+        return endName != null || endLat != null || endLon != null;
+    }
+
+    /** 당일치기 기준점과 다른 귀가 지점을 확인한다. 숙소 예약 없이 숙소를 만들어 내지 않는다. */
+    void checkBase() {
+        if (baseKind != TripBase.Kind.LODGING && !sameDay()) {
+            throw new IllegalArgumentException("숙소 없이 시작하는 일정은 당일치기에서만 쓸 수 있어요. 하룻밤 이상 머물면 숙소를 입력해 주세요.");
+        }
+        if (baseKind != TripBase.Kind.LODGING && (checkIn != null || checkOut != null)) {
+            throw new IllegalArgumentException("숙소를 이용하지 않는 일정에는 체크인·체크아웃을 넣지 않아요. 숙소를 쓰려면 기준점을 숙소로 바꿔 주세요.");
+        }
+        if (hasEnd()) {
+            if (!sameDay()) {
+                throw new IllegalArgumentException("다른 곳으로 귀가하는 지점은 당일치기에서만 정할 수 있어요.");
+            }
+            if (endName == null || endLat == null || endLon == null) {
+                throw new IllegalArgumentException("귀가 지점은 검색 결과에서 정확한 위치를 골라 주세요.");
+            }
+        }
     }
 
     TripRequest request() {
@@ -38,6 +67,7 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
         if (!departure.isAfter(arrival) || days > 7) {
             throw new IllegalArgumentException("돌아가는 편은 도착 이후로, 여행 기간은 최대 7일로 정해 주세요.");
         }
+        checkBase();
         TripRequest trip = new TripRequest(city.strip(), arrival.toLocalDate(), (int) days, dayStart, dayEnd, pace, interests, notes);
         if (!trip.dayStart().isBefore(trip.dayEnd())) {
             throw new IllegalArgumentException("하루 종료 시각은 시작 시각보다 늦어야 해요.");
@@ -72,6 +102,10 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
         outbound.kind = departureMode.kind();
         outbound.departureAirport = departureStation == null ? "" : departureStation.strip();
         outbound.departureTime = departure.toString();
+        if (baseKind != TripBase.Kind.LODGING) {
+            // 역이나 직접 고른 위치에서 시작하는 당일치기에는 숙소 예약을 만들지 않는다.
+            return List.of(BookingMapper.toBooking(inbound, "manual"), BookingMapper.toBooking(outbound, "manual"));
+        }
         BookingExtraction hotel = new BookingExtraction();
         hotel.kind = BookingExtraction.Kind.HOTEL;
         hotel.hotelName = lodgingName.strip();

@@ -79,11 +79,11 @@ function addressGroup(address){
   const district=a.findIndex(x=>/^[가-힣]+(?:구|군|읍|면)$/.test(x));
   return a.slice(0,district>=0?district+1:2).join(' ');
 }
-// 숙소에서 출발해 돌아오는 경로에 한 곳을 더 넣을 때 늘어나는 최소 직선거리.
+// 출발점(숙소·역 등)에서 귀가 지점까지 가는 경로에 한 곳을 더 넣을 때 늘어나는 최소 직선거리.
 function insertionCost(point,stops) {
   if(!point) return Infinity;
   let a=trip.lodging, extra=Infinity;
-  for(const b of [...stops,trip.lodging]){
+  for(const b of [...stops,tripBase().returnPoint]){
     extra=Math.min(extra,distanceTo(a,point)+distanceTo(point,b)-distanceTo(a,b));
     a=b;
   }
@@ -131,7 +131,7 @@ function renderCandidateCard(item) {
   const confirmLabel='위치 지정';
   const compare=branches?`<details class="branches"><summary>지점별 주소 비교</summary>
     ${lookup.matches.map((m,i)=>`<div><button data-branch="${i}" data-resolve="${id}">
-      <b>${esc(m.name)}</b> · 숙소에서 ${distanceLabel(distanceTo(trip.lodging,m))}
+      <b>${esc(m.name)}</b> · ${esc(tripBase().start)}에서 ${distanceLabel(distanceTo(trip.lodging,m))}
       <small>${esc(m.address)}</small><strong>${i?'이 지점 확인하기':'자동 선택한 지점'} →</strong></button>
       ${link(mapsURL(m.lat+','+m.lon),'지도 ↗')}</div>`).join('')}</details>`:'';
 
@@ -166,7 +166,7 @@ function renderCandidates(){
   const shown=items.filter(i=>!candidateFilter||candidateFilter===i.type);
   $('visibleCount').textContent=shown.length;
   const pending=items.filter(i=>i.lookup?.status==='SEARCHING').length;
-  const point=origin===trip.lodging?'숙소':origin.name;
+  const point=origin===trip.lodging?tripBase().start:origin.name;
   const basis=route?(manualMode?`${editDay}일차`:'선택 목록 순서')+' 동선에 들를 때 늘어나는 최소 직선거리 · 순서는 직접 조정':
     `${point}에서 직선거리 기준`;
   $('lookupStatus').textContent=basis+(pending?` · ${pending}곳 위치 검색 중`:'');
@@ -228,7 +228,7 @@ function renderModes(){
   $('planTools').hidden=manualMode;
   $('jumpSchedule').hidden=!manualMode;
   $('placeGuide').textContent=manualMode?'날짜를 고르고 후보를 넣으세요. 시각을 비우면 이동 시간을 반영해 계산해요.':
-    trip.hasCatalog?'꼭 갈 곳을 고르면 숙소와 교통편에 맞춰 남은 시간을 채워요.':'방문할 장소를 한 곳 이상 고르면 여행 일정에 맞춰 배치해요.';
+    trip.hasCatalog?`꼭 갈 곳을 고르면 ${tripBase().lodging?'숙소':'출발·귀가 지점'}와 교통편에 맞춰 남은 시간을 채워요.`:'방문할 장소를 한 곳 이상 고르면 여행 일정에 맞춰 배치해요.';
   syncPinAction();
   rememberEditor(manualMode);
   if(manualMode){
@@ -273,18 +273,18 @@ function renderEditor(){
   const errors=plan?.errors||[];
   const ready=!!plan && !errors.length && !invalid;
   const addSelected=selected().filter(c=>!inDraft(c.placeId));
-  const hotel=esc(trip.lodging.name);
+  const base=tripBase();
   const review=invalid||(!plan && entries().length);
   $('picked').innerHTML=`<div class="spread"><h2>${editDay}일차 일정표</h2><b class="blue">${group.length}곳</b></div>
     <p class="editorDate">${window.date} · ${window.start?window.start+'–'+window.end:'이동만 가능한 날'}</p>
     ${review?`<div class="notice">예약 변경 후 맞지 않는 날짜가 있어요. 날짜를 다시 배정해 주세요.
       <button class="link" data-act="recover">사용 가능한 날짜로 옮기기</button></div>`:''}
     <div class="editorStops">
-      <div class="stay">${icon('bed',17)} ${hotel} 출발</div>
+      <div class="stay">${icon(base.icon,17)} ${esc(base.out)}</div>
       <ol>${group.map(renderDraftStop).join('')}</ol>
       ${!group.length&&window.start?'<p class="draftEmpty">이날은 아직 비어 있어요. 후보에서 첫 장소를 넣어 보세요.</p>':''}
       ${day?.toLodging?`<div class="hop">${esc(day.toLodging.mode)} 약 ${day.toLodging.minutes}분</div>`:''}
-      <div class="stay">${icon('bed',17)} ${hotel} 복귀</div>
+      <div class="stay">${icon(base.end?'pin':base.icon,17)} ${esc(base.back)}</div>
     </div>
     ${window.start?`<div class="editorTools"><button class="outline" data-jump="${trip.candidates.length?'candidateBoard':'searchBox'}">＋ 후보에서 추가</button>
       ${group.some(e=>e.start)?'<button class="link" data-act="autoTimes">이날 시작 시각 모두 자동 조정</button>':''}
@@ -392,7 +392,7 @@ function addCandidate(c){
 }
 function savePin(data,choices=[]){
   if(!data.editLocation&&!allowDay()) return;
-  data.confirmDistance=checkDistance(trip.lodging,data,'숙소');
+  data.confirmDistance=checkDistance(trip.lodging,data,tripBase().start);
   if(data.confirmDistance===null) return;
   data.candidateOnly=manualMode;
   if(manualMode&&!data.editLocation) data.dayNo=editDay;
