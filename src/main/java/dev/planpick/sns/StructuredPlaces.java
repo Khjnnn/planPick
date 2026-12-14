@@ -51,6 +51,7 @@ public final class StructuredPlaces {
             "맛집|식당|식품|레스토랑|주점|츠케멘|카이센동|야키니쿠|모츠나베|이자카야|우나기|오마카세|돈카츠|돈카스|카츠동|규카츠|우동|야키토리|국밥|곰탕|설렁탕|탕집|갈비|갈치|고기|구이|횟집|회관|수산|"
                     + "식육|김밥|죽집|팥죽|분식|떡볶이|쭈꾸미|주꾸미|냉면|밀면|국수|스시|라멘|피자|버거|"
                     + "국$|탕(?:본점)?$|食堂|居酒屋|ラーメン|うどん|焼肉|寿司|鮨|restaurant|kitchen|bistro|izakaya");
+    private static final Pattern FIELD_MARKER = Pattern.compile("(?:📍|🔖|⭐\\uFE0F?|⏰|🕒|☎\\uFE0F?|📞|💰|🅿\\uFE0F?)");
     private static final Pattern HOTEL = Pattern.compile(
             "호텔|리조트|게스트하우스|호스텔|하얏트|메리어트|힐튼|쉐라톤|노보텔|hotel|resort|hostel");
 
@@ -61,7 +62,8 @@ public final class StructuredPlaces {
         Map<String, Item> places = new LinkedHashMap<>();
         // 자막은 별도 시간 정보로만 합친다. 본문의 마지막 장소가 나머지 영상 전체를 가져가지 않게 한다.
         String body = text.captions().isEmpty() ? text.text() : text.text().split("\\n\\[자막]\\n", 2)[0];
-        List<String> lines = body.lines().map(String::strip).filter(s -> !s.isBlank()).toList();
+        List<String> lines = body.lines().flatMap(StructuredPlaces::splitInlineFields)
+                .map(String::strip).filter(s -> !s.isBlank()).toList();
         List<Heading> headings = headings(lines);
         var chapterTimes = new TreeMap<Integer, Heading>();
         for (Heading heading : headings) {
@@ -99,6 +101,25 @@ public final class StructuredPlaces {
         ExtractedPlaces result = new ExtractedPlaces();
         result.places.addAll(places.values());
         return result;
+    }
+
+    /**
+     * 복사 과정에서 줄바꿈이 사라져 "1️⃣상호 📍주소 🔖메뉴 ⭐평점"처럼 한 줄로 붙은 캡션을 항목별 줄로 나눈다.
+     * 표시 기호가 두 개 이상 있을 때만 나누므로 일반 문장은 그대로 둔다.
+     */
+    static java.util.stream.Stream<String> splitInlineFields(String line) {
+        Matcher marker = FIELD_MARKER.matcher(line);
+        List<Integer> cuts = new ArrayList<>();
+        while (marker.find()) if (marker.start() > 0) cuts.add(marker.start());
+        if (cuts.size() < 2 || line.length() > 2400) return java.util.stream.Stream.of(line);
+        List<String> parts = new ArrayList<>();
+        int from = 0;
+        for (int cut : cuts) {
+            parts.add(line.substring(from, cut));
+            from = cut;
+        }
+        parts.add(line.substring(from));
+        return parts.stream();
     }
 
     /** 인트로, 객실 등 후보에서 제외한 챕터도 인접 장소의 자막 경계로 유지한다. */
@@ -238,13 +259,6 @@ public final class StructuredPlaces {
             item.category = PlaceCategory.FOOD.name();
         }
         PlaceHighlights.summarize(item, content);
-        if (heading.second() >= 0 && item.tip.isBlank()) {
-            String spoken = String.join(" ", content);
-            if (spoken.matches("(?s).*(?:고추장|매운 양념|매운 소스).{0,18}따로.{0,40}넣어서.{0,12}매운맛.*")
-                    && !spoken.matches("(?s).*(?:따로.{0,10}(?:않|없|못)|넣지 마).*")) {
-                item.tip = "영상에서는 따로 나온 양념을 넣어 매운맛을 냈어요.";
-            }
-        }
     }
 
     private static Item add(Map<String, Item> places, String raw, String address, String reason, String quote,
@@ -256,9 +270,14 @@ public final class StructuredPlaces {
                 || name.matches("^\\d+:\\d+.*") || HOURS.matcher(name).matches()) {
             return null;
         }
+        name = splitBranch(name);
         PlaceCategory category = category(key, title);
         if (HOTEL.matcher(key).find()) {
             reason += " · 숙박시설";
+        }
+        if (DESCRIPTIVE.matcher(key).matches()) {
+            // "거대돼지국밥"처럼 음식 설명만 있는 챕터 제목은 가게 이름인지 원문만으로 알 수 없다.
+            reason += " · 가게 이름이 아니라 음식 설명일 수 있어 확인 필요";
         }
         int end = quote.offsetByCodePoints(0, Math.min(quote.codePointCount(0, quote.length()), 40));
         Item item = new Item(name, category.name(), address, reason, quote.substring(0, end), Stance.NEUTRAL);
@@ -267,6 +286,41 @@ public final class StructuredPlaces {
         if (saved.mapUrl.isBlank()) saved.mapUrl = map;
         if (saved.areaHint.isBlank()) saved.areaHint = address;
         return saved;
+    }
+
+    private static final Pattern BRANCH_SUFFIX = Pattern.compile("^(\\p{IsHangul}{2,}?)(본점|직영점|분점|\\d{1,2}호점)$");
+    private static final Pattern DESCRIPTIVE = Pattern.compile(
+            "^(?:거대|대왕|왕|초대형|대형|역대급|인생|전설의|미친|엄청난|존맛|jmt)\\p{IsHangul}{0,4}"
+                    + "(?:국밥|국수|냉면|밀면|돈까스|돈가스|짜장면|짬뽕|떡볶이|김밥|칼국수|버거|피자|빙수|갈비|삼겹살|초밥|라멘|우동)$");
+
+    /**
+     * 붙어 쓴 "상호+지점"을 "상호 지점"으로 띄운다. 이미 띄어 쓴 이름이나 한글이 아닌 이름은 그대로 둔다.
+     * 지점어(본점·직영점·분점·N호점)나 행정구역 이름이 끝에 올 때만 나눈다.
+     */
+    static String splitBranch(String name) {
+        if (name == null || name.isBlank() || name.matches(".*\\s.*") || !name.matches("\\p{IsHangul}+(?:\\d{1,2}호점)?")) return name;
+        Matcher suffix = BRANCH_SUFFIX.matcher(name);
+        if (suffix.matches()) {
+            String rest = suffix.group(1);
+            String area = AreaNames.trailingArea(rest);
+            if (!area.isEmpty() && rest.length() - area.length() >= 2) {
+                return rest.substring(0, rest.length() - area.length()) + " " + area + suffix.group(2);
+            }
+            return rest + " " + suffix.group(2);
+        }
+        if (name.endsWith("점")) {
+            String rest = name.substring(0, name.length() - 1);
+            String area = AreaNames.trailingArea(rest);
+            if (!area.isEmpty() && rest.length() - area.length() >= 2) {
+                return rest.substring(0, rest.length() - area.length()) + " " + area + "점";
+            }
+            return name;
+        }
+        String area = AreaNames.trailingArea(name);
+        if (!area.isEmpty() && name.length() - area.length() >= 3) {
+            return name.substring(0, name.length() - area.length()) + " " + area;
+        }
+        return name;
     }
 
     // 같은 상호라도 서로 다른 도로명·번지가 명시된 경우 지점별로 유지한다.

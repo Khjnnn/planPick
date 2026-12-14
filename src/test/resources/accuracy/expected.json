@@ -1,0 +1,58 @@
+{
+  "_note": "정답 데이터셋. 2026-12-14 공개 페이지(로그아웃 상태)에서 제목·설명·챕터·고정댓글·캡션을 직접 읽어 만들었다. 영상 음성·자막은 읽지 못했다(유튜브 봇 확인). required=false 는 원문만으로 장소 여부가 불분명한 항목이다.",
+  "sources": [
+    {
+      "file": "busan_youtube_sUTjcaiRtOA.txt", "platform": "youtube", "city": "부산",
+      "url": "https://youtu.be/sUTjcaiRtOA",
+      "places": [
+        {"name": "속씨원한대구탕", "branch": "미포본점", "time": "08:39"},
+        {"name": "빨간떡볶이", "time": "10:59"},
+        {"name": "맛찬들왕소금구이", "branch": "해운대", "time": "11:29"},
+        {"name": "가원김밥", "time": "13:34"},
+        {"name": "기장국보미역국", "time": "14:31"},
+        {"name": "은해갈치", "time": "14:54"},
+        {"name": "할매재첩국", "branch": "부산본점", "time": "18:07"},
+        {"name": "고옥", "time": "19:18"},
+        {"name": "광광수산횟집", "time": "21:50"},
+        {"name": "용호동할매팥빙수단팥죽", "branch": "본점", "time": "24:34"},
+        {"name": "김해식당", "time": "25:20"},
+        {"name": "밀면식당", "time": "27:50"},
+        {"name": "파크하얏트부산", "time": "05:00", "kind": "HOTEL", "required": false},
+        {"name": "거대돼지국밥", "time": "03:30", "required": false}
+      ],
+      "forbidden": ["잡설", "스위트룸", "디럭스룸", "수영장", "경주", "하얏트 망고빙수"]
+    },
+    {
+      "file": "busan_instagram_DegXGQjNdmh.txt", "platform": "instagram", "city": "부산",
+      "url": "https://www.instagram.com/reel/DegXGQjNdmh/",
+      "places": [
+        {"name": "차돌품은쭈꾸미", "address": "경남 김해시 가야로181번길 5-6", "hours": "11:00 - 22:00", "breakTime": "15:00-16:30",
+         "menu": "쭈꾸미", "tip": "맵기", "outsideCity": true}
+      ],
+      "forbidden": ["김해"]
+    },
+    {
+      "file": "fukuoka_instagram_DgHLPyqE_nY.txt", "platform": "instagram", "city": "후쿠오카",
+      "url": "https://www.instagram.com/p/DgHLPyqE_nY/",
+      "places": [
+        {"name": "타치노미 미노리", "address": "1 Chome-9-25 Daimyo", "menu": "고등어"},
+        {"name": "모츠나베 사이", "address": "2 Chome-12-15 Hakata Ekimae", "menu": "모츠야키"},
+        {"name": "라멘렌게", "address": "Tenjin, 3 Chome", "menu": "돈코츠라멘"},
+        {"name": "갓포아지미", "address": "Nakasu, 4 Chome", "menu": "복어"},
+        {"name": "우나기노에이토", "branch": "캐널시티", "address": "Sumiyoshi, 1 Chome", "menu": "장어덮밥"}
+      ],
+      "forbidden": ["우동 타이라", "후쿠오카"]
+    },
+    {
+      "file": "fukuoka_youtube_Q2VS5vryVp8.txt", "platform": "youtube", "city": "후쿠오카",
+      "url": "https://youtu.be/Q2VS5vryVp8",
+      "places": [
+        {"name": "히노데", "branch": "하카타점", "time": "00:00", "menu": "카이센동", "map": true},
+        {"name": "츠케멘 토마토야", "time": "01:00", "map": true},
+        {"name": "야키니쿠 조야", "time": "02:16", "map": true},
+        {"name": "고하냐 한스케", "time": "03:07", "map": true}
+      ],
+      "forbidden": []
+    }
+  ]
+}

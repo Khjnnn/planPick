@@ -80,7 +80,7 @@ public class CandidateResolver {
                     place.map(Place::id).orElse(null),
                     place.map(Place::lat).orElse(null),
                     place.map(Place::lon).orElse(null),
-                    item.reason == null ? "" : item.reason,
+                    withOutsideNote(item.reason == null ? "" : item.reason, city, item.areaHint),
                     item.quote == null ? "" : item.quote,
                     item.stance == null ? ExtractedPlaces.Stance.NEUTRAL : item.stance,
                     List.of(ref), 1, false, item.areaHint, item.feature, item.tip, place.map(Place::stayMinutes).orElse(60));
@@ -91,6 +91,14 @@ public class CandidateResolver {
             }
         }
         return new ArrayList<>(byId.values());
+    }
+
+    /** 게시물 주소가 목적지와 다른 시·군이면 근거에 적어 둔다. 후보에서 빼지는 않는다. */
+    static String withOutsideNote(String reason, String city, String address) {
+        String outside = dev.planpick.sns.AreaNames.outsideDestination(city, address);
+        if (outside.isEmpty() || reason.contains("목적지 밖")) return reason;
+        String note = "주소가 목적지 밖(" + outside + ")이에요";
+        return reason.isBlank() ? note : reason + " · " + note;
     }
 
     private static boolean sameBranch(Candidate existing, String building, String mapUrl) {
