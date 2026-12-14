@@ -96,7 +96,7 @@ class DayTripPlanningTest {
                 .containsExactlyInAnyOrder("기장가상시장", "감천가상마을", "서면가상쇼핑");
         // 빠진 장소마다 이름, 이유, 대신 할 수 있는 일을 알려 준다.
         assertThat(missing).allSatisfy(i -> assertThat(i.message())
-                .startsWith(i.placeId()).contains("넣지 못했어요").contains("대신"));
+                .startsWith(i.placeId()).contains("넣지 못했어요").containsAnyOf("대신", "빼면", "늦추거나"));
     }
 
     @Test

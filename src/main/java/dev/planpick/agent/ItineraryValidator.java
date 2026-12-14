@@ -193,6 +193,12 @@ public class ItineraryValidator {
                         errors.add(new Issue(d, place.id(), "NOT_ENOUGH_TRAVEL_TIME", origin + place.name()
                                 + " 까지 " + leg.recommended().mode().label() + " 약 " + needed + "분이 걸리는데 "
                                 + gap + "분만 비어 있습니다."));
+                    } else if (gap - needed >= LONG_WAIT_MINUTES) {
+                        LocalTime idleFrom = prevEnd.plusMinutes(needed);
+                        warnings.add(new Issue(d, place.id(), "LONG_WAIT", idleFrom + "~" + start + " 약 "
+                                + (gap - needed) + "분이 비어요. " + waitCause(place, start, fromBase)
+                                + " 아래 후보 중 원하는 곳을 직접 넣거나 순서를 바꿀 수 있어요. 고르지 않은 장소는 "
+                                + "자동으로 넣지 않아요."));
                     }
                 }
             } else if (start.isBefore(prevEnd)) {
@@ -218,6 +224,11 @@ public class ItineraryValidator {
                 errors.add(new Issue(d, prevId, "NOT_ENOUGH_RETURN_TIME", "마지막 장소에서 "
                         + ctx.constraints().returnName(date) + "까지 약 " + minutes + "분이 걸려 " + windowEnd
                         + "까지 가기 어려워요."));
+            } else if (Duration.between(prevEnd, windowEnd).toMinutes() - minutes >= FREE_TIME_MINUTES) {
+                long free = Duration.between(prevEnd, windowEnd).toMinutes() - minutes;
+                warnings.add(new Issue(d, null, "FREE_TIME", "마지막 장소를 " + prevEnd + "에 나와 "
+                        + ctx.constraints().returnName(date) + "까지 약 " + minutes + "분 걸리고, " + windowEnd
+                        + "까지 약 " + free + "분이 남아요. 아래 후보를 직접 넣거나 머무는 시간을 늘릴 수 있어요."));
             }
         }
 
@@ -227,6 +238,29 @@ public class ItineraryValidator {
         if (!dinner && covers(windowStart, windowEnd, DINNER_FROM, DINNER_TO)) {
             warnings.add(new Issue(d, null, "NO_DINNER", "저녁(17:30~20:30) 식당이 없습니다."));
         }
+    }
+
+    /** 이동을 빼고도 이만큼 비면 빈 시간으로 알린다. */
+    static final int LONG_WAIT_MINUTES = 60;
+    /** 마지막 장소 뒤 귀가까지 이만큼 남으면 알린다. */
+    static final int FREE_TIME_MINUTES = 90;
+
+    /** 왜 기다리는지. 운영 시작, 브레이크타임, 식사·야경 시간대 순서로 확인하고 모르면 앞 일정 때문이라고 한다. */
+    static String waitCause(Place place, LocalTime start, boolean fromBase) {
+        if (place.hasOpeningHours() && !place.opens().equals(place.closes())
+                && !start.isAfter(place.opens().plusMinutes(1))) {
+            return place.name() + "이(가) " + place.opens() + "에 문을 열어서 기다려요.";
+        }
+        if (place.breakEnd() != null && start.equals(place.breakEnd())) {
+            return place.name() + "의 브레이크타임이 " + place.breakEnd() + "에 끝나서 기다려요.";
+        }
+        if (place.category() == PlaceCategory.FOOD && (start.equals(LocalTime.of(11, 30)) || start.equals(LocalTime.of(18, 0)))) {
+            return place.name() + "을(를) 식사 시간에 맞추느라 기다려요.";
+        }
+        if (place.category() == PlaceCategory.NIGHTVIEW && !start.isBefore(LocalTime.of(17, 30))) {
+            return place.name() + "을(를) 저녁 야경 시간에 맞추느라 기다려요.";
+        }
+        return fromBase ? "첫 장소를 이 시각으로 정해서 기다려요." : "앞 장소에서 예정보다 일찍 나오게 돼요.";
     }
 
     private static String base(PlanningContext ctx) {

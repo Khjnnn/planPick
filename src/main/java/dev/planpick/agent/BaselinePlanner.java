@@ -58,7 +58,10 @@ public class BaselinePlanner {
                 pool = new Pool(List.of(), Set.of());
             }
             for (Schedule route : routes.values()) {
-                Schedule day = fill(ctx, route, pool, reserved, dates.size() - days.size());
+                // 사용자가 장소를 골랐으면 고르지 않은 장소를 일정에 넣지 않는다. 빈 시간은 후보로만 안내한다.
+                Schedule day = ctx.mustInclude().isEmpty()
+                        ? fill(ctx, route, pool, reserved, dates.size() - days.size())
+                        : preferSlots(ctx, route);
                 String theme = day.visits().isEmpty() ? "이동 · 자유 일정" : day.visits().getFirst().place().name() + " 주변";
                 days.add(new ItineraryDraft.DayPlan(day.date().toString(), theme, day.stops()));
             }
@@ -595,9 +598,9 @@ public class BaselinePlanner {
                 return "운영 시간(" + p.opens() + "~" + p.closes() + ")이 여행 가능 시간(" + from + "~" + to
                         + ")과 겹치지 않아 넣지 못했어요. 도착이나 귀가 시각을 바꾸거나 선택을 해제해 주세요.";
             }
-            return "머무는 " + p.stayMinutes() + "분과 오가는 시간을 귀가 시각 전에 마치기 어려워 넣지 못했어요. "
-                    + "귀가 교통편을 늦추거나 머무는 시간을 줄여 보세요.";
+            return aloneReason(ctx, p, dates);
         }
+        boolean oneDay = dates.size() == 1;
         // 이미 넣은 장소 한 곳을 빼면 들어가는지 본다. 사용자가 고른 순서가 늦은 장소부터 제안한다.
         List<String> priority = new ArrayList<>(ctx.mustInclude());
         java.util.Collections.reverse(priority);
@@ -613,14 +616,60 @@ public class BaselinePlanner {
                     }
                     Map<LocalDate, Schedule> without = remove(ctx, routes, day, visit);
                     if (without != null && insert(ctx, without.get(date), new Visit(p, Slot.ANY)) != null) {
-                        return "하루 일정이 꽉 차서 넣지 못했어요. " + visit.place().name() + " 대신 넣거나 "
-                                + "일정을 하루 늘리면 갈 수 있어요.";
+                        List<String> order = List.copyOf(ctx.mustInclude());
+                        boolean earlier = order.indexOf(other) < order.indexOf(p.id());
+                        String who = (earlier ? "먼저 고른 " : "나중에 고른 ") + visit.place().name();
+                        return who + "와(과) 함께 넣기엔 시간이 부족해 넣지 못했어요. " + returnNote(ctx, p, date)
+                                + who + "을(를) 빼면 갈 수 있어요"
+                                + (oneDay ? ". 귀가 시각을 늦춰도 돼요." : ". 일정을 하루 늘려도 돼요.");
                     }
                 }
             }
         }
-        return "고른 장소를 모두 돌기에 시간이 부족해 넣지 못했어요. 덜 중요한 장소의 선택을 해제하거나 "
-                + "일정을 하루 늘려 보세요.";
+        String returnNote = returnNote(ctx, p, fits.getFirst());
+        return "고른 장소를 모두 돌기에 시간이 부족해 넣지 못했어요. " + returnNote
+                + (oneDay ? "귀가 시각을 늦추거나 덜 중요한 장소의 선택을 해제해 보세요."
+                        : "덜 중요한 장소의 선택을 해제하거나 일정을 하루 늘려 보세요.");
+    }
+
+    /** 이 장소 하나만 넣어도 안 되는 이유. 출발점에서 가고, 머물고, 귀가 지점까지 가는 최소 시간을 보여 준다. */
+    private String aloneReason(PlanningContext ctx, Place p, List<LocalDate> dates) {
+        LocalDate date = dates.stream().max(Comparator.comparingLong(
+                d -> Duration.between(ctx.windowStart(d), ctx.windowEnd(d)).toMinutes())).orElseThrow();
+        var scenario = ItineraryValidator.scenario(ctx, ctx.weather().get(date));
+        GeoPoint base = ctx.constraints().lodging();
+        GeoPoint finish = ctx.constraints().returnPoint(date);
+        int go = base == null ? 0 : estimator.estimate("base", base, p.id(), p.point(), scenario).recommended().minutes();
+        int back = finish == null ? 0 : estimator.estimate(p.id(), p.point(), ctx.constraints().returnId(date), finish,
+                scenario).recommended().minutes();
+        long window = Duration.between(ctx.windowStart(date), ctx.windowEnd(date)).toMinutes();
+        int need = go + p.stayMinutes() + back;
+        if (need > window) {
+            String home = ctx.constraints().returnName(date);
+            String note = finish != null && base != null && !finish.equals(base)
+                    ? " 귀가 지점(" + home + ")이 출발 지점과 달라 마지막 이동이 " + back + "분이에요." : "";
+            return "가서 머물고 " + home + "까지 가는 데 최소 " + need + "분(가는 길 " + go + "분, 머무는 " + p.stayMinutes()
+                    + "분, 돌아가는 길 " + back + "분)이 필요한데 여행 가능 시간은 " + window + "분이라 넣지 못했어요."
+                    + note + " 귀가 시각을 늦추거나 머무는 시간을 줄여 보세요.";
+        }
+        return "머무는 " + p.stayMinutes() + "분과 오가는 시간은 " + need + "분이라 여행 가능 시간 " + window
+                + "분 안에 들지만, 운영 시간이나 휴무 때문에 맞는 시각이 없어 넣지 못했어요. 운영 시간을 확인하거나 "
+                + "귀가 시각을 바꿔 보세요.";
+    }
+
+    /** 귀가 지점이 출발 지점과 다르면 이 장소에서 귀가 지점까지 걸리는 시간을 알려 준다. */
+    private String returnNote(PlanningContext ctx, Place p, LocalDate date) {
+        GeoPoint base = ctx.constraints().lodging();
+        GeoPoint finish = ctx.constraints().returnPoint(date);
+        if (finish == null || base == null || finish.equals(base)) {
+            return "";
+        }
+        var scenario = ItineraryValidator.scenario(ctx, ctx.weather().get(date));
+        int back = estimator.estimate(p.id(), p.point(), ctx.constraints().returnId(date), finish, scenario)
+                .recommended().minutes();
+        int fromBase = estimator.estimate(p.id(), p.point(), "base", base, scenario).recommended().minutes();
+        return "귀가 지점(" + ctx.constraints().returnName(date) + ")이 출발 지점과 달라 여기서 귀가 지점까지 약 " + back
+                + "분이 걸려요(출발 지점까지는 약 " + fromBase + "분). ";
     }
 
     private Schedule fill(PlanningContext ctx, Schedule route, Pool pool, Set<String> reserved, int daysLeft) {
@@ -643,14 +692,7 @@ public class BaselinePlanner {
                 : route.visits().getFirst().place().point();
         List<Place> nearby = open.stream().sorted(pool.nearest(center)).toList();
 
-        // 고른 식당은 식사 때, 야경은 저녁에 맞춰 본다. 안 되면 필수 장소를 모두 담은 원래 시간을 유지한다.
-        for (Visit visit : route.visits()) {
-            if (visit.place().category() == PlaceCategory.FOOD) {
-                route = prefer(ctx, route, visit, List.of(Slot.LUNCH, Slot.DINNER));
-            } else if (visit.place().category() == PlaceCategory.NIGHTVIEW) {
-                route = prefer(ctx, route, visit, List.of(Slot.EVENING));
-            }
-        }
+        route = preferSlots(ctx, route);
         for (Slot meal : List.of(Slot.LUNCH, Slot.DINNER)) {
             if (meals == 0 || route.visits().size() >= limit || route.hasMeal(meal)) {
                 continue;
@@ -680,6 +722,18 @@ public class BaselinePlanner {
                 reserved.add(p.id());
                 route = candidate;
                 sights--;
+            }
+        }
+        return route;
+    }
+
+    /** 고른 식당은 식사 때, 야경은 저녁에 맞춰 본다. 안 되면 필수 장소를 모두 담은 원래 시간을 유지한다. */
+    private Schedule preferSlots(PlanningContext ctx, Schedule route) {
+        for (Visit visit : route.visits()) {
+            if (visit.place().category() == PlaceCategory.FOOD) {
+                route = prefer(ctx, route, visit, List.of(Slot.LUNCH, Slot.DINNER));
+            } else if (visit.place().category() == PlaceCategory.NIGHTVIEW) {
+                route = prefer(ctx, route, visit, List.of(Slot.EVENING));
             }
         }
         return route;
