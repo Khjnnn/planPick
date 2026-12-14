@@ -1,0 +1,85 @@
+{
+ "notice": "일정 짜기 엔진 비교용 시나리오. 기준(규칙) 엔진과 Claude 에이전트를 같은 조건에 돌려 검증 통과율을 본다.",
+ "scenarios": [
+  {
+   "id": "seoul-2d-basic",
+   "city": "서울",
+   "startDate": "2027-01-04",
+   "days": 2,
+   "pace": "NORMAL",
+   "mustInclude": [
+    "seoul-namsan",
+    "seoul-gwangjang"
+   ],
+   "rainDays": [],
+   "notes": ""
+  },
+  {
+   "id": "seoul-closed-day-trap",
+   "city": "서울",
+   "startDate": "2027-01-04",
+   "days": 2,
+   "pace": "NORMAL",
+   "mustInclude": [
+    "seoul-gyeongbokgung",
+    "seoul-tongin",
+    "seoul-leeum"
+   ],
+   "rainDays": [],
+   "notes": "경복궁은 화요일, 통인시장·리움은 월요일 휴무. 월·화 이틀에 나눠 넣어야 한다."
+  },
+  {
+   "id": "seoul-rain",
+   "city": "서울",
+   "startDate": "2027-01-04",
+   "days": 2,
+   "pace": "RELAXED",
+   "mustInclude": [
+    "seoul-museum"
+   ],
+   "rainDays": [
+    "2027-01-04"
+   ],
+   "notes": "첫날 비"
+  },
+  {
+   "id": "seoul-packed-3d",
+   "city": "서울",
+   "startDate": "2027-01-04",
+   "days": 3,
+   "pace": "PACKED",
+   "mustInclude": [
+    "seoul-lotteworldtower",
+    "seoul-hongdae",
+    "seoul-leeum",
+    "seoul-mangwon"
+   ],
+   "rainDays": [],
+   "notes": "리움은 월요일 휴무"
+  },
+  {
+   "id": "busan-2d",
+   "city": "부산",
+   "startDate": "2027-01-04",
+   "days": 2,
+   "pace": "NORMAL",
+   "mustInclude": [
+    "busan-jagalchi"
+   ],
+   "rainDays": [],
+   "notes": ""
+  },
+  {
+   "id": "busan-flight-window",
+   "city": "부산",
+   "startDate": "2027-01-04",
+   "days": 2,
+   "pace": "NORMAL",
+   "mustInclude": [],
+   "rainDays": [],
+   "arrival": "2027-01-04T13:00",
+   "departure": "2027-01-05T18:00",
+   "notes": "첫날 13시 도착, 둘째 날 18시 출발 비행기"
+  }
+ ]
+}

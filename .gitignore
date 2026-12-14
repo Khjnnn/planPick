@@ -1,0 +1,18 @@
+# Gradle and build output
+.gradle/
+build/
+out/
+
+# Local IDE files
+.idea/
+*.iml
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Operating system files
+.DS_Store
+Thumbs.db

@@ -1,0 +1,79 @@
+package dev.planpick.trip;
+
+import dev.planpick.agent.ValidationReport;
+import dev.planpick.agent.UsageTally;
+import dev.planpick.booking.Booking;
+import dev.planpick.domain.TripRequest;
+import dev.planpick.domain.WeatherDay;
+import dev.planpick.factcheck.FactCheckResult;
+import dev.planpick.route.TransportOption;
+import dev.planpick.sns.Candidate;
+
+import java.util.List;
+import java.util.Map;
+
+/** API 응답 모양. 화면이 바로 그릴 수 있게 이름, 좌표, 시간을 펼쳐 둔다. */
+public final class Views {
+
+    private Views() {
+    }
+
+    public record TripView(String id, TripRequest request, String scenario, String status,
+                           List<Candidate> candidates, List<SourceLog> sources, List<Booking> bookings,
+                           LodgingView lodging, ConstraintView constraints, List<WeatherDay> weather,
+                           PlanView plan, Map<String, FactCheckResult> factChecks,
+                           List<Suggestion> suggestions, String confirmedAt) {
+    }
+
+    public record SourceLog(String url, String platform, String title, String extractor, int found, String note,
+                            String error) {
+    }
+
+    public record LodgingView(String name, double lat, double lon) {
+    }
+
+    public record ConstraintView(String arrival, String departure, String firstDayStart, String lastDayEnd) {
+    }
+
+    public record PlanView(String engine, String status, String message, String summary, List<DayView> days,
+                           List<ValidationReport.Issue> errors, List<ValidationReport.Issue> warnings,
+                           int turns, int toolCalls, int revisions, UsageTally.Snapshot usage, List<String> trace) {
+    }
+
+    public record DayView(int dayNo, String date, String weekday, String theme, WeatherDay weather,
+                          List<StopView> stops) {
+    }
+
+    public record StopView(int order, String placeId, String name, String category, double lat, double lon,
+                           String start, String end, int durationMinutes, String note, boolean indoor,
+                           boolean selectedByUser, LegView legToNext) {
+    }
+
+    public record LegView(String mode, int minutes, int fareWon, double km, List<TransportOption> options,
+                          String kakaoUrl, String googleUrl) {
+    }
+
+    /** 일정에 넣지 않은 후보가 어느 날 동선과 가까운지. */
+    public record Suggestion(String candidateId, String name, int dayNo, double km) {
+    }
+
+    public record SummaryRow(String time, String place, String category, int stayMinutes, String moveToNext,
+                             String note, String check) {
+    }
+
+    public record SummaryDay(int dayNo, String date, String weekday, String theme, String weather,
+                             List<SummaryRow> rows, int walkMinutes, int transitFareWon, int taxiFareWon) {
+    }
+
+    public record Summary(String tripId, String city, String confirmedAt, List<SummaryDay> days) {
+    }
+
+    public record RetimedStop(String placeId, String name, String plannedStart, String newStart, String newEnd,
+                              String status) {
+    }
+
+    public record NextStopView(int dayNo, String date, String now, String currentLabel, Double currentLat,
+                               Double currentLon, StopView next, LegView leg, String eta, int delayMinutes,
+                               List<RetimedStop> remaining, String tip, boolean dayFinished) {
+    }
+}

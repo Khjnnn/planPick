@@ -1,0 +1,40 @@
+spring:
+  application:
+    name: planpick
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+server:
+  port: 8080
+
+planpick:
+  anthropic:
+    model: claude-opus-5-5
+    planner-effort: medium     # low | medium | high | xhigh | max
+    extractor-effort: low
+    max-turns: 16
+    max-revisions: 2
+    max-tokens: 16000
+    pricing:                   # 100만 토큰당 달러 (claude-opus-5-5 기준)
+      input-per-mtok: 4.0
+      output-per-mtok: 20.0
+      cache-read-per-mtok: 0.20
+      cache-write-per-mtok: 5.0
+  places:
+    source: ${PLACES_SOURCE:sample}   # sample | tourapi
+  tour-api:
+    service-key: ${TOUR_API_KEY:}
+    base-url: https://apis.data.go.kr/B551011/KorService2
+  youtube:
+    api-key: ${YOUTUBE_API_KEY:}
+  weather:
+    base-url: https://api.open-meteo.com/v1/forecast
+    enabled: true
+  fact-check:
+    web-search: ${FACT_CHECK_WEB_SEARCH:false}   # 켜면 Claude 웹 검색 요금이 추가로 듭니다
+    max-searches-per-place: 3

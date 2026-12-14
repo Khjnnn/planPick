@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlanPick 여행 일정 에이전트</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#e3e6ea; --text:#1d2329; --muted:#66707a; --accent:#2f6fde;
+          --ok:#1f8a4c; --warn:#b7791f; --bad:#c53030; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;
+         background:var(--bg); color:var(--text); font-size:14px; }
+  header { padding:14px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:18px; margin:0; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:999px; background:#eef2f7; color:var(--muted); }
+  .pill.on { background:#e6f4ea; color:var(--ok); }
+  main { display:grid; grid-template-columns: 420px 1fr; gap:16px; padding:16px; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } #map { height:360px !important; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+  .card h2 { font-size:15px; margin:0 0 10px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+  input, select, textarea { width:100%; padding:7px 8px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { min-height:60px; }
+  .row { display:flex; gap:8px; } .row > * { flex:1; }
+  button { padding:7px 12px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px;
+           cursor:pointer; font:inherit; }
+  button.ghost { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  .muted { color:var(--muted); font-size:12px; }
+  .err { color:var(--bad); font-size:12px; }
+  .cand { display:flex; gap:8px; padding:8px 0; border-top:1px solid var(--line); align-items:flex-start; }
+  .cand:first-child { border-top:0; }
+  .cand input { width:auto; margin-top:3px; }
+  .badge { font-size:11px; padding:1px 6px; border-radius:4px; margin-left:4px; }
+  .b-OK { background:#e6f4ea; color:var(--ok); } .b-CAUTION { background:#fdf3e1; color:var(--warn); }
+  .b-PROBLEM { background:#fde8e8; color:var(--bad); } .b-UNKNOWN { background:#eef2f7; color:var(--muted); }
+  #map { height:520px; border-radius:10px; border:1px solid var(--line); }
+  .tabs { display:flex; gap:6px; margin-bottom:10px; flex-wrap:wrap; }
+  .tabs button { background:#fff; color:var(--text); border-color:var(--line); }
+  .tabs button.active { background:var(--accent); color:#fff; border-color:var(--accent); }
+  .stop { display:flex; gap:10px; padding:8px 0; border-top:1px dashed var(--line); }
+  .stop .num { width:24px; height:24px; border-radius:50%; color:#fff; display:flex; align-items:center;
+               justify-content:center; font-size:12px; flex-shrink:0; }
+  .leg { font-size:12px; color:var(--muted); padding:2px 0 2px 34px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px; text-align:left; vertical-align:top; }
+  th { background:#f1f3f6; font-weight:600; }
+  .issues li { margin:3px 0; }
+  .next { border:2px solid var(--accent); border-radius:10px; padding:12px; }
+  .next h3 { margin:0 0 6px; font-size:16px; }
+  details summary { cursor:pointer; color:var(--muted); font-size:12px; }
+  .hidden { display:none; }
+  @media print { header, aside, #map, .tabs, .no-print { display:none !important; } main { display:block; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>PlanPick</h1>
+  <span class="muted">SNS 추천을 모아 고르고, Claude 에이전트가 동선과 시간을 짜는 여행 플래너</span>
+  <span id="engine" class="pill">확인 중</span>
+</header>
+<main>
+<aside>
+  <section class="card" id="create-card">
+    <h2>1. 여행 만들기</h2>
+    <div class="row">
+      <div><label>도시</label><select id="city"><option>서울</option><option>부산</option></select></div>
+      <div><label>시작일</label><input type="date" id="start"></div>
+      <div><label>일수</label><input type="number" id="days" min="1" max="7" value="2"></div>
+    </div>
+    <div class="row">
+      <div><label>하루 시작</label><input type="time" id="dayStart" value="09:30"></div>
+      <div><label>하루 끝</label><input type="time" id="dayEnd" value="21:00"></div>
+      <div><label>속도</label><select id="pace"><option value="RELAXED">여유</option><option value="NORMAL" selected>보통</option><option value="PACKED">빡빡</option></select></div>
+    </div>
+    <label>관심사 (쉼표로)</label><input id="interests" placeholder="야경, 시장, 전시">
+    <label>메모</label><input id="notes" placeholder="부모님과 함께, 많이 걷기 힘들어요">
+    <div style="margin-top:10px"><button id="btn-create">여행 만들기</button></div>
+  </section>
+
+  <section class="card hidden" id="source-card">
+    <h2>2. 추천 링크로 후보 모으기</h2>
+    <label>블로그, 유튜브 브이로그, 인스타그램 링크</label>
+    <input id="url" placeholder="https://blog.naver.com/... 또는 https://youtu.be/...">
+    <details><summary>자막이나 캡션 붙여넣기 (선택)</summary>
+      <textarea id="pasted" placeholder="유튜브 자막, 인스타 캡션처럼 링크만으로 안 읽히는 내용"></textarea>
+    </details>
+    <div style="margin-top:8px"><button id="btn-source">후보 뽑기</button></div>
+    <div id="sources" class="muted" style="margin-top:8px"></div>
+    <div id="candidates" style="margin-top:8px"></div>
+    <div class="row no-print" style="margin-top:8px"><button class="ghost" id="btn-check">후보 팩트체크</button></div>
+  </section>
+
+  <section class="card hidden" id="booking-card">
+    <h2>3. 항공권, 숙소</h2>
+    <label>예약 캡처 올리기 (이름, 예약번호는 읽지 않아요)</label>
+    <input type="file" id="booking-file" accept="image/png,image/jpeg,image/webp">
+    <details><summary>직접 입력</summary>
+      <div class="row">
+        <div><label>가는 편 도착</label><input type="datetime-local" id="arr"></div>
+        <div><label>오는 편 출발</label><input type="datetime-local" id="dep"></div>
+      </div>
+      <label>숙소 이름</label><input id="hotel">
+      <button class="ghost" id="btn-manual" style="margin-top:8px">저장</button>
+    </details>
+    <div class="muted" style="margin-top:6px">숙소 위치는 지도를 눌러 정할 수 있어요. <button class="ghost" id="btn-pin">지도에서 숙소 찍기</button></div>
+    <div id="bookings" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card hidden" id="plan-card">
+    <h2>4. 일정 만들기</h2>
+    <div class="row">
+      <div><label>이동 시나리오</label>
+        <select id="scenario">
+          <option value="BALANCED">균형 (가까우면 도보)</option>
+          <option value="BUDGET">비용 절약</option>
+          <option value="FAST">시간 절약 (택시 활용)</option>
+          <option value="RAINY">비 오는 날 (도보 최소)</option>
+        </select></div>
+      <div><label>엔진</label>
+        <select id="engineSel"><option value="auto">자동</option><option value="claude">Claude 에이전트</option><option value="baseline">기본 플래너</option></select></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button id="btn-plan">일정 만들기</button>
+      <button class="ghost" id="btn-confirm" disabled>이 일정으로 확정</button>
+    </div>
+    <div id="plan-meta" class="muted" style="margin-top:8px"></div>
+  </section>
+</aside>
+
+<section>
+  <div id="map"></div>
+  <div class="card" style="margin-top:14px">
+    <div class="tabs" id="tabs"></div>
+    <div id="panel" class="muted">여행을 만들면 여기에 일정이 보여요.</div>
+  </div>
+</section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const COLORS = ['#2f6fde', '#e0712b', '#1f8a4c', '#9b4dca', '#c53030', '#0f8b8d', '#a16207'];
+const CATEGORY = {ATTRACTION:'명소', CULTURE:'문화', NATURE:'자연', FOOD:'식당', CAFE:'카페', SHOPPING:'쇼핑', NIGHTVIEW:'야경'};
+let trip = null, view = 'plan', pinMode = false, nextState = null;
+const map = L.map('map').setView([37.5665, 126.978], 12);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(map);
+const layer = L.layerGroup().addTo(map);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl = u => /^https:\/\//.test(u || '') ? esc(u) : '#';
+
+async function api(method, path, body, isForm) {
+  const opt = {method, headers: {}};
+  if (body && !isForm) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  if (isForm) opt.body = body;
+  const res = await fetch('/api' + path, opt);
+  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : await res.text();
+  if (!res.ok) throw new Error(data.error || '요청이 실패했어요.');
+  return data;
+}
+async function run(btn, fn) {
+  btn.disabled = true; const old = btn.textContent; btn.textContent = '처리 중...';
+  try { await fn(); } catch (e) { alert(e.message); } finally { btn.disabled = false; btn.textContent = old; }
+}
+
+api('GET', '/status').then(s => {
+  $('engine').textContent = s.claude ? 'Claude 연결됨' : '키 없음: 기본 플래너로 동작';
+  $('engine').className = 'pill' + (s.claude ? ' on' : '');
+});
+$('start').value = new Date(Date.now() + 864e5 * 3).toISOString().slice(0, 10);
+
+$('btn-create').onclick = e => run(e.target, async () => {
+  trip = await api('POST', '/trips', {trip: {
+    city: $('city').value, startDate: $('start').value, days: +$('days').value,
+    dayStart: $('dayStart').value, dayEnd: $('dayEnd').value, pace: $('pace').value,
+    interests: $('interests').value.split(',').map(s => s.trim()).filter(Boolean), notes: $('notes').value}});
+  ['source-card', 'booking-card', 'plan-card'].forEach(id => $(id).classList.remove('hidden'));
+  render();
+});
+$('btn-source').onclick = e => run(e.target, async () => {
+  trip = await api('POST', `/trips/${trip.id}/sources`, {url: $('url').value, pastedText: $('pasted').value});
+  $('url').value = ''; $('pasted').value = ''; render();
+});
+$('btn-check').onclick = e => run(e.target, async () => { trip = await api('POST', `/trips/${trip.id}/fact-check`); render(); });
+$('booking-file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('file', f);
+  try { trip = await api('POST', `/trips/${trip.id}/bookings/image`, fd, true); render(); } catch (err) { alert(err.message); }
+  e.target.value = '';
+};
+$('btn-manual').onclick = e => run(e.target, async () => {
+  if ($('arr').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'FLIGHT', arrivalTime:$('arr').value, departureTime:$('arr').value, arrivalAirport: trip.request.city});
+  if ($('dep').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'FLIGHT', departureTime:$('dep').value, arrivalTime:$('dep').value, departureAirport: trip.request.city});
+  if ($('hotel').value) trip = await api('POST', `/trips/${trip.id}/bookings`, {kind:'HOTEL', hotelName:$('hotel').value});
+  render();
+});
+$('btn-pin').onclick = () => { pinMode = true; alert('지도에서 숙소 위치를 눌러 주세요.'); };
+map.on('click', async ev => {
+  if (!pinMode || !trip) return; pinMode = false;
+  const hotel = trip.bookings.find(b => b.kind === 'HOTEL');
+  trip = await api('PUT', `/trips/${trip.id}/lodging`, {lat: ev.latlng.lat, lon: ev.latlng.lng, name: hotel?.title || '숙소'});
+  render();
+});
+$('scenario').onchange = async () => { trip = await api('PUT', `/trips/${trip.id}/scenario`, {scenario: $('scenario').value}); };
+$('btn-plan').onclick = e => run(e.target, async () => {
+  trip = await api('POST', `/trips/${trip.id}/plan?engine=${$('engineSel').value}`); view = 'plan'; render();
+});
+$('btn-confirm').onclick = e => run(e.target, async () => {
+  trip = trip.status === 'CONFIRMED' ? await api('DELETE', `/trips/${trip.id}/confirm`) : await api('POST', `/trips/${trip.id}/confirm`);
+  view = trip.status === 'CONFIRMED' ? 'summary' : 'plan'; render();
+});
+
+function fcBadge(placeId) {
+  const f = trip.factChecks?.[placeId]; if (!f) return '';
+  const label = {OK:'확인됨', CAUTION:'주의', PROBLEM:'문제', UNKNOWN:'정보 부족'}[f.level];
+  const tip = f.findings.map(x => x.message).join('\n');
+  return `<span class="badge b-${f.level}" title="${esc(tip)}">${label}</span>`;
+}
+
+function render() {
+  if (!trip) return;
+  $('scenario').value = trip.scenario;
+  $('sources').innerHTML = trip.sources.map(s => `<div>• ${esc(s.title || s.url || '붙여넣은 글')} (${esc(s.platform)}, ${esc(s.extractor)}): ${s.found}곳
+     ${s.note ? `<div>${esc(s.note)}</div>` : ''}${s.error ? `<div class="err">${esc(s.error)}</div>` : ''}</div>`).join('');
+  const sug = Object.fromEntries((trip.suggestions || []).map(s => [s.candidateId, s]));
+  $('candidates').innerHTML = trip.candidates.length ? trip.candidates.map(c => `
+    <div class="cand">
+      <input type="checkbox" data-cid="${esc(c.id)}" ${c.selected ? 'checked' : ''} ${c.placeId ? '' : 'disabled'}>
+      <div>
+        <b>${esc(c.name)}</b> <span class="muted">${esc(CATEGORY[c.category] || c.category)}</span>
+        ${c.mentions > 1 ? `<span class="badge b-OK">${c.mentions}곳에서 언급</span>` : ''}
+        ${c.stance === 'NOT_RECOMMEND' ? '<span class="badge b-PROBLEM">비추천</span>' : ''}
+        ${c.placeId ? fcBadge(c.placeId) : '<span class="badge b-UNKNOWN">장소 데이터에 없음</span>'}
+        <div class="muted">${esc(c.reason)} ${c.quote ? `“${esc(c.quote)}”` : ''}</div>
+        ${sug[c.id] ? `<div class="muted">${sug[c.id].dayNo}일차 동선에서 약 ${sug[c.id].km}km</div>` : ''}
+        <div class="muted">${c.sources.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.platform)}</a>`).join(' ')}</div>
+      </div>
+    </div>`).join('') : '<div class="muted">아직 후보가 없어요.</div>';
+  document.querySelectorAll('[data-cid]').forEach(cb => cb.onchange = async () => {
+    try { trip = await api('PUT', `/trips/${trip.id}/candidates/${cb.dataset.cid}/selection`, {selected: cb.checked}); render(); }
+    catch (e) { alert(e.message); cb.checked = !cb.checked; }
+  });
+  const c = trip.constraints;
+  $('bookings').innerHTML = trip.bookings.map(b => `<div>• ${b.kind === 'FLIGHT' ? '항공' : b.kind === 'HOTEL' ? '숙소' : '기타'}
+     ${esc(b.title)} ${esc(b.start || '')} ${b.uncertainty ? `<span class="muted">(${esc(b.uncertainty)})</span>` : ''}</div>`).join('')
+    + `<div class="muted">첫날 시작 ${esc(c.firstDayStart)}, 마지막 날 끝 ${esc(c.lastDayEnd)}${trip.lodging ? `, 숙소 ${esc(trip.lodging.name)}` : ''}</div>`;
+  $('btn-confirm').disabled = !trip.plan;
+  $('btn-confirm').textContent = trip.status === 'CONFIRMED' ? '확정 풀기' : '이 일정으로 확정';
+  const p = trip.plan;
+  $('plan-meta').innerHTML = p ? `${p.engine === 'claude' ? 'Claude 에이전트' : '기본 플래너'}: ${esc(p.message)}
+     ${p.engine === 'claude' ? `<br>턴 ${p.turns}, 도구 호출 ${p.toolCalls}, 수정 ${p.revisions}회, 약 $${p.usage.costUsd}` : ''}
+     ${p.trace.length ? `<details><summary>에이전트 기록</summary>${p.trace.map(esc).join('<br>')}</details>` : ''}` : '';
+  renderTabs(); renderMap(); renderPanel();
+}
+
+function renderTabs() {
+  const tabs = [['plan', '일정']];
+  if (trip.status === 'CONFIRMED') tabs.push(['summary', '요약표'], ['next', '다음 장소']);
+  $('tabs').innerHTML = tabs.map(([k, l]) => `<button class="${view === k ? 'active' : ''}" data-tab="${k}">${l}</button>`).join('');
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { view = b.dataset.tab; nextState = null; renderPanel(); renderMap(); });
+}
+
+function renderMap() {
+  layer.clearLayers(); const bounds = [];
+  if (trip.lodging) { const m = L.marker([trip.lodging.lat, trip.lodging.lon]).bindPopup('숙소: ' + esc(trip.lodging.name)); layer.addLayer(m); bounds.push([trip.lodging.lat, trip.lodging.lon]); }
+  if (view === 'next' && nextState?.next) {
+    const n = nextState.next; bounds.push([n.lat, n.lon]);
+    layer.addLayer(L.circleMarker([n.lat, n.lon], {radius: 11, color: COLORS[0], fillOpacity: .9}).bindPopup(esc(n.name)));
+    if (nextState.currentLat != null) {
+      bounds.push([nextState.currentLat, nextState.currentLon]);
+      layer.addLayer(L.circleMarker([nextState.currentLat, nextState.currentLon], {radius: 7, color: '#333'}).bindPopup(esc(nextState.currentLabel)));
+      layer.addLayer(L.polyline([[nextState.currentLat, nextState.currentLon], [n.lat, n.lon]], {color: COLORS[0], dashArray: '6 6'}));
+    }
+  } else {
+    (trip.plan?.days || []).forEach((d, i) => {
+      const color = COLORS[i % COLORS.length], pts = d.stops.map(s => [s.lat, s.lon]);
+      d.stops.forEach(s => {
+        bounds.push([s.lat, s.lon]);
+        layer.addLayer(L.marker([s.lat, s.lon], {icon: L.divIcon({className: '', html:
+          `<div class="num" style="background:${color};width:22px;height:22px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:11px">${d.dayNo}-${s.order}</div>`})})
+          .bindPopup(`<b>${esc(s.name)}</b><br>${d.dayNo}일차 ${esc(s.start)}~${esc(s.end)}`));
+      });
+      if (pts.length > 1) layer.addLayer(L.polyline(pts, {color, weight: 3, opacity: .7}));
+    });
+    trip.candidates.filter(c => c.placeId && !(trip.plan?.days || []).some(d => d.stops.some(s => s.placeId === c.placeId)))
+      .forEach(c => { bounds.push([c.lat, c.lon]); layer.addLayer(L.circleMarker([c.lat, c.lon], {radius: 6, color: '#888', dashArray: '3 3'}).bindPopup('후보: ' + esc(c.name))); });
+  }
+  if (bounds.length) map.fitBounds(bounds, {padding: [30, 30], maxZoom: 15});
+}
+
+function legText(l) {
+  if (!l) return '';
+  const opts = l.options.map(o => `${({WALK:'도보', TRANSIT:'대중교통', TAXI:'택시'})[o.mode]} ${o.minutes}분${o.fareWon ? ' ' + o.fareWon.toLocaleString() + '원' : ''}`).join(' · ');
+  return `→ ${esc(l.mode)} 약 ${l.minutes}분 (${l.km}km) <span title="${esc(opts)}">ⓘ</span>
+    <a href="${safeUrl(l.kakaoUrl)}" target="_blank" rel="noopener">카카오맵</a>
+    <a href="${safeUrl(l.googleUrl)}" target="_blank" rel="noopener">구글 지도</a>`;
+}
+
+function renderPanel() {
+  const p = trip.plan;
+  if (view === 'plan') {
+    if (!p) { $('panel').innerHTML = '<div class="muted">후보를 고르고 일정 만들기를 눌러 주세요.</div>'; return; }
+    $('panel').innerHTML = `<p>${esc(p.summary)}</p>` +
+      (p.errors.length ? `<div class="err"><b>고칠 점</b><ul class="issues">${p.errors.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
+      (p.warnings.length ? `<div><b>참고</b><ul class="issues muted">${p.warnings.map(x => `<li>${esc(x.date || '')} ${esc(x.message)}</li>`).join('')}</ul></div>` : '') +
+      p.days.map((d, i) => `<h3 style="color:${COLORS[i % COLORS.length]}">${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3>
+        <div class="muted">${d.weather ? `${esc(d.weather.summary)} ${Math.round(d.weather.tempMin)}~${Math.round(d.weather.tempMax)}°C, 비 ${d.weather.precipitationProbability}%` : '날씨 예보 없음'}</div>` +
+        d.stops.map(s => `<div class="stop"><div class="num" style="background:${COLORS[i % COLORS.length]}">${s.order}</div>
+          <div><b>${esc(s.start)}~${esc(s.end)} ${esc(s.name)}</b> <span class="muted">${esc(CATEGORY[s.category] || s.category)}${s.indoor ? ', 실내' : ''}</span>
+          ${s.selectedByUser ? '<span class="badge b-OK">내가 고른 곳</span>' : ''} ${fcBadge(s.placeId)}
+          <div class="muted">${esc(s.note)}</div></div></div>${s.legToNext ? `<div class="leg">${legText(s.legToNext)}</div>` : ''}`).join('')).join('');
+  } else if (view === 'summary') {
+    api('GET', `/trips/${trip.id}/summary`).then(sum => {
+      $('panel').innerHTML = `<div class="row no-print" style="margin-bottom:8px">
+          <button class="ghost" onclick="window.print()">인쇄</button>
+          <a href="/api/trips/${trip.id}/summary.csv"><button class="ghost">CSV 받기</button></a>
+          <a href="/api/trips/${trip.id}/summary.md" target="_blank"><button class="ghost">마크다운</button></a></div>` +
+        sum.days.map(d => `<h3>${d.dayNo}일차 ${esc(d.date)} (${esc(d.weekday)}) ${esc(d.theme)}</h3><div class="muted">${esc(d.weather)}</div>
+          <table><tr><th>시간</th><th>장소</th><th>분류</th><th>머무는 시간</th><th>다음 이동</th><th>확인</th></tr>
+          ${d.rows.map(r => `<tr><td>${esc(r.time)}</td><td>${esc(r.place)}<div class="muted">${esc(r.note)}</div></td><td>${esc(r.category)}</td><td>${r.stayMinutes}분</td><td>${esc(r.moveToNext)}</td><td>${esc(r.check)}</td></tr>`).join('')}</table>
+          <div class="muted">도보 약 ${d.walkMinutes}분, 대중교통 약 ${d.transitFareWon.toLocaleString()}원, 택시 약 ${d.taxiFareWon.toLocaleString()}원 (추정)</div>`).join('');
+    }).catch(e => $('panel').textContent = e.message);
+  } else if (view === 'next') {
+    const days = p.days.map(d => `<option value="${d.dayNo}">${d.dayNo}일차 ${esc(d.date)}</option>`).join('');
+    $('panel').innerHTML = `<div class="row no-print"><select id="nday">${days}</select><input type="time" id="nnow">
+        <button class="ghost" id="ngps">지금 위치 쓰기</button><button id="ngo">다음 장소 보기</button></div><div id="nout" style="margin-top:10px"></div>`;
+    $('nnow').value = new Date().toTimeString().slice(0, 5);
+    let pos = null;
+    $('ngps').onclick = () => navigator.geolocation?.getCurrentPosition(g => { pos = g.coords; $('ngps').textContent = '위치 사용 중'; }, () => alert('위치를 가져오지 못했어요.'));
+    const q = () => `now=${$('nnow').value}` + (pos ? `&lat=${pos.latitude}&lon=${pos.longitude}` : '');
+    const show = n => {
+      nextState = n; renderMap();
+      if (n.dayFinished) { $('nout').innerHTML = `<div class="next"><h3>${esc(n.tip)}</h3><button class="ghost" id="nreset">처음부터 다시</button></div>`; $('nreset').onclick = reset; return; }
+      $('nout').innerHTML = `<div class="next"><div class="muted">${esc(n.currentLabel)}에서 출발</div>
+          <h3>다음: ${esc(n.next.name)}</h3>
+          <div>${legText(n.leg)}</div>
+          <div>도착 예상 ${esc(n.eta || '')}, 계획 ${esc(n.next.start)} ${n.delayMinutes ? `(${n.delayMinutes > 0 ? n.delayMinutes + '분 늦음' : -n.delayMinutes + '분 이름'})` : ''}</div>
+          <p><b>${esc(n.tip)}</b></p>
+          <div class="row"><button id="ndone">도착/다녀옴</button><button class="ghost" id="nskip">건너뛰기</button></div></div>
+        <h4>남은 일정 다시 계산</h4><table><tr><th>장소</th><th>계획</th><th>다시 계산</th><th>상태</th></tr>
+        ${n.remaining.map(r => `<tr><td>${esc(r.name)}</td><td>${esc(r.plannedStart)}</td><td>${esc(r.newStart)}~${esc(r.newEnd)}</td><td>${r.status === 'OK' ? '괜찮아요' : esc(r.status)}</td></tr>`).join('')}</table>
+        <p class="muted">시간은 직선 거리로 어림한 값이에요. 실제 길은 지도 앱 링크로 확인하세요.</p>`;
+      const mark = () => api('POST', `/trips/${trip.id}/days/${$('nday').value}/stops/${n.next.placeId}/done`, {now: $('nnow').value}).then(show);
+      $('ndone').onclick = mark; $('nskip').onclick = mark;
+    };
+    const reset = () => api('DELETE', `/trips/${trip.id}/days/${$('nday').value}/progress`).then(show);
+    $('ngo').onclick = () => api('GET', `/trips/${trip.id}/days/${$('nday').value}/next?${q()}`).then(show).catch(e => alert(e.message));
+  }
+}
+</script>
+</body>
+</html>

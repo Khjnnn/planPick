@@ -1,0 +1,911 @@
+{
+ "notice": "데모용 예시 데이터입니다. 좌표는 대략값이고 운영 시간·휴무일은 실제와 다를 수 있습니다.",
+ "cities": {
+  "서울": {
+   "lat": 37.5665,
+   "lon": 126.978
+  },
+  "부산": {
+   "lat": 35.1796,
+   "lon": 129.0756
+  }
+ },
+ "places": [
+  {
+   "id": "seoul-gyeongbokgung",
+   "name": "경복궁",
+   "city": "서울",
+   "category": "ATTRACTION",
+   "lat": 37.5796,
+   "lon": 126.977,
+   "indoor": false,
+   "stayMinutes": 120,
+   "opens": "09:00",
+   "closes": "18:00",
+   "closedDays": [
+    "TUESDAY"
+   ],
+   "tags": [
+    "궁궐",
+    "역사"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-changdeokgung",
+   "name": "창덕궁",
+   "city": "서울",
+   "category": "ATTRACTION",
+   "lat": 37.5794,
+   "lon": 126.991,
+   "indoor": false,
+   "stayMinutes": 90,
+   "opens": "09:00",
+   "closes": "18:00",
+   "closedDays": [
+    "MONDAY"
+   ],
+   "tags": [
+    "궁궐",
+    "정원"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-bukchon",
+   "name": "북촌한옥마을",
+   "city": "서울",
+   "category": "ATTRACTION",
+   "lat": 37.5826,
+   "lon": 126.983,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": "10:00",
+   "closes": "17:00",
+   "closedDays": [],
+   "tags": [
+    "한옥",
+    "산책"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-insadong",
+   "name": "인사동",
+   "city": "서울",
+   "category": "SHOPPING",
+   "lat": 37.574,
+   "lon": 126.985,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": "10:00",
+   "closes": "21:00",
+   "closedDays": [],
+   "tags": [
+    "공예",
+    "기념품"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-ikseondong",
+   "name": "익선동 한옥거리",
+   "city": "서울",
+   "category": "CAFE",
+   "lat": 37.5741,
+   "lon": 126.9895,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "카페",
+    "한옥"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-gwangjang",
+   "name": "광장시장",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5701,
+   "lon": 126.9996,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "09:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "빈대떡",
+    "시장"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-tongin",
+   "name": "통인시장",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5809,
+   "lon": 126.9696,
+   "indoor": true,
+   "stayMinutes": 50,
+   "opens": "11:00",
+   "closes": "16:00",
+   "closedDays": [
+    "MONDAY"
+   ],
+   "tags": [
+    "도시락카페",
+    "시장"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-euljiro",
+   "name": "을지로 노포 골목",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.566,
+   "lon": 126.991,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:30",
+   "closes": "23:00",
+   "closedDays": [],
+   "tags": [
+    "노포",
+    "저녁"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-mmca",
+   "name": "국립현대미술관 서울",
+   "city": "서울",
+   "category": "CULTURE",
+   "lat": 37.5788,
+   "lon": 126.9801,
+   "indoor": true,
+   "stayMinutes": 90,
+   "opens": "10:00",
+   "closes": "18:00",
+   "closedDays": [],
+   "tags": [
+    "미술관",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-museum",
+   "name": "국립중앙박물관",
+   "city": "서울",
+   "category": "CULTURE",
+   "lat": 37.524,
+   "lon": 126.9803,
+   "indoor": true,
+   "stayMinutes": 120,
+   "opens": "10:00",
+   "closes": "18:00",
+   "closedDays": [],
+   "tags": [
+    "박물관",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-ddp",
+   "name": "동대문디자인플라자",
+   "city": "서울",
+   "category": "CULTURE",
+   "lat": 37.5666,
+   "lon": 127.009,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "10:00",
+   "closes": "20:00",
+   "closedDays": [],
+   "tags": [
+    "건축",
+    "전시"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-namsan",
+   "name": "남산서울타워",
+   "city": "서울",
+   "category": "NIGHTVIEW",
+   "lat": 37.5512,
+   "lon": 126.9882,
+   "indoor": true,
+   "stayMinutes": 90,
+   "opens": "10:00",
+   "closes": "23:00",
+   "closedDays": [],
+   "tags": [
+    "야경",
+    "전망"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-myeongdong",
+   "name": "명동",
+   "city": "서울",
+   "category": "SHOPPING",
+   "lat": 37.5636,
+   "lon": 126.9827,
+   "indoor": false,
+   "stayMinutes": 90,
+   "opens": "10:30",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "쇼핑",
+    "길거리음식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-cheonggyecheon",
+   "name": "청계천",
+   "city": "서울",
+   "category": "NATURE",
+   "lat": 37.5693,
+   "lon": 126.9784,
+   "indoor": false,
+   "stayMinutes": 40,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "산책",
+    "도심"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-naksan",
+   "name": "낙산공원 성곽길",
+   "city": "서울",
+   "category": "NIGHTVIEW",
+   "lat": 37.5806,
+   "lon": 127.0074,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "성곽",
+    "야경"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-seoulforest",
+   "name": "서울숲",
+   "city": "서울",
+   "category": "NATURE",
+   "lat": 37.5444,
+   "lon": 127.0374,
+   "indoor": false,
+   "stayMinutes": 70,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "공원",
+    "산책"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-seongsu",
+   "name": "성수동 카페거리",
+   "city": "서울",
+   "category": "CAFE",
+   "lat": 37.5445,
+   "lon": 127.0557,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "카페",
+    "팝업"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-lotteworldtower",
+   "name": "롯데월드타워 서울스카이",
+   "city": "서울",
+   "category": "NIGHTVIEW",
+   "lat": 37.5126,
+   "lon": 127.1025,
+   "indoor": true,
+   "stayMinutes": 90,
+   "opens": "10:30",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "전망대",
+    "야경"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-starfield",
+   "name": "코엑스 별마당도서관",
+   "city": "서울",
+   "category": "CULTURE",
+   "lat": 37.51,
+   "lon": 127.06,
+   "indoor": true,
+   "stayMinutes": 50,
+   "opens": "10:30",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "도서관",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-thehyundai",
+   "name": "더현대 서울",
+   "city": "서울",
+   "category": "SHOPPING",
+   "lat": 37.5259,
+   "lon": 126.9284,
+   "indoor": true,
+   "stayMinutes": 90,
+   "opens": "10:30",
+   "closes": "20:30",
+   "closedDays": [],
+   "tags": [
+    "백화점",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-yeouido",
+   "name": "여의도 한강공원",
+   "city": "서울",
+   "category": "NATURE",
+   "lat": 37.5284,
+   "lon": 126.9327,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "한강",
+    "피크닉"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-mangwon",
+   "name": "망원시장",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.556,
+   "lon": 126.906,
+   "indoor": true,
+   "stayMinutes": 50,
+   "opens": "10:00",
+   "closes": "21:00",
+   "closedDays": [],
+   "tags": [
+    "시장",
+    "간식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-hongdae",
+   "name": "홍대 걷고싶은거리",
+   "city": "서울",
+   "category": "SHOPPING",
+   "lat": 37.5563,
+   "lon": 126.9227,
+   "indoor": false,
+   "stayMinutes": 80,
+   "opens": "11:00",
+   "closes": "23:00",
+   "closedDays": [],
+   "tags": [
+    "거리공연",
+    "쇼핑"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-leeum",
+   "name": "리움미술관",
+   "city": "서울",
+   "category": "CULTURE",
+   "lat": 37.5384,
+   "lon": 126.999,
+   "indoor": true,
+   "stayMinutes": 90,
+   "opens": "10:00",
+   "closes": "18:00",
+   "closedDays": [
+    "MONDAY"
+   ],
+   "tags": [
+    "미술관",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-haeundae",
+   "name": "해운대해수욕장",
+   "city": "부산",
+   "category": "NATURE",
+   "lat": 35.1587,
+   "lon": 129.1604,
+   "indoor": false,
+   "stayMinutes": 70,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "바다",
+    "산책"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-dongbaek",
+   "name": "동백섬",
+   "city": "부산",
+   "category": "NATURE",
+   "lat": 35.153,
+   "lon": 129.152,
+   "indoor": false,
+   "stayMinutes": 50,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "산책로",
+    "바다"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-haeridan",
+   "name": "해리단길",
+   "city": "부산",
+   "category": "CAFE",
+   "lat": 35.164,
+   "lon": 129.16,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "카페",
+    "골목"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-gwangalli",
+   "name": "광안리해수욕장",
+   "city": "부산",
+   "category": "NIGHTVIEW",
+   "lat": 35.1532,
+   "lon": 129.1186,
+   "indoor": false,
+   "stayMinutes": 70,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "광안대교",
+    "야경"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-museum",
+   "name": "부산시립미술관",
+   "city": "부산",
+   "category": "CULTURE",
+   "lat": 35.1667,
+   "lon": 129.1371,
+   "indoor": true,
+   "stayMinutes": 80,
+   "opens": "10:00",
+   "closes": "18:00",
+   "closedDays": [
+    "MONDAY"
+   ],
+   "tags": [
+    "미술관",
+    "실내"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-yonggungsa",
+   "name": "해동용궁사",
+   "city": "부산",
+   "category": "ATTRACTION",
+   "lat": 35.1884,
+   "lon": 129.2233,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": "05:00",
+   "closes": "19:00",
+   "closedDays": [],
+   "tags": [
+    "사찰",
+    "바다"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-jeonpo",
+   "name": "전포카페거리",
+   "city": "부산",
+   "category": "CAFE",
+   "lat": 35.1555,
+   "lon": 129.064,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "카페"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-gamcheon",
+   "name": "감천문화마을",
+   "city": "부산",
+   "category": "ATTRACTION",
+   "lat": 35.0975,
+   "lon": 129.0106,
+   "indoor": false,
+   "stayMinutes": 80,
+   "opens": "09:00",
+   "closes": "18:00",
+   "closedDays": [],
+   "tags": [
+    "마을",
+    "사진"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-jagalchi",
+   "name": "자갈치시장",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.0966,
+   "lon": 129.0306,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "08:00",
+   "closes": "21:00",
+   "closedDays": [],
+   "tags": [
+    "회",
+    "시장"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-gukje",
+   "name": "국제시장",
+   "city": "부산",
+   "category": "SHOPPING",
+   "lat": 35.101,
+   "lon": 129.0283,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": "09:00",
+   "closes": "20:00",
+   "closedDays": [],
+   "tags": [
+    "시장"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-bupyeong",
+   "name": "부평깡통시장",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.1018,
+   "lon": 129.0262,
+   "indoor": true,
+   "stayMinutes": 50,
+   "opens": "10:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "야시장",
+    "간식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-biff",
+   "name": "BIFF광장",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.0985,
+   "lon": 129.0275,
+   "indoor": false,
+   "stayMinutes": 40,
+   "opens": "10:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "씨앗호떡",
+    "길거리음식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-huinnyeoul",
+   "name": "흰여울문화마을",
+   "city": "부산",
+   "category": "ATTRACTION",
+   "lat": 35.0781,
+   "lon": 129.0446,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": null,
+   "closes": null,
+   "closedDays": [],
+   "tags": [
+    "바다",
+    "골목"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-taejongdae",
+   "name": "태종대",
+   "city": "부산",
+   "category": "NATURE",
+   "lat": 35.0531,
+   "lon": 129.087,
+   "indoor": false,
+   "stayMinutes": 90,
+   "opens": "04:00",
+   "closes": "23:59",
+   "closedDays": [],
+   "tags": [
+    "절벽",
+    "산책"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-songdo-cable",
+   "name": "송도해상케이블카",
+   "city": "부산",
+   "category": "ATTRACTION",
+   "lat": 35.0762,
+   "lon": 129.017,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "09:00",
+   "closes": "21:00",
+   "closedDays": [],
+   "tags": [
+    "케이블카",
+    "바다"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-namdaemun",
+   "name": "남대문시장",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5592,
+   "lon": 126.9776,
+   "indoor": false,
+   "stayMinutes": 60,
+   "opens": "09:00",
+   "closes": "21:00",
+   "closedDays": [],
+   "tags": [
+    "시장",
+    "길거리음식",
+    "갈치조림"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-seochon",
+   "name": "서촌 세종마을 음식문화거리",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5788,
+   "lon": 126.9718,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "서촌",
+    "한식",
+    "노포"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-sindang",
+   "name": "신당동 떡볶이타운",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5654,
+   "lon": 127.0176,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "10:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "떡볶이",
+    "분식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-noryangjin",
+   "name": "노량진수산시장",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5133,
+   "lon": 126.9406,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "09:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "회",
+    "수산시장"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-yeonmujang",
+   "name": "성수동 연무장길",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5431,
+   "lon": 127.0556,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "성수",
+    "맛집",
+    "팝업"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "seoul-gyeongnidan",
+   "name": "이태원 경리단길",
+   "city": "서울",
+   "category": "FOOD",
+   "lat": 37.5384,
+   "lon": 126.9883,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:30",
+   "closes": "23:00",
+   "closedDays": [],
+   "tags": [
+    "이태원",
+    "세계음식"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-haeundae-market",
+   "name": "해운대시장",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.1628,
+   "lon": 129.1622,
+   "indoor": true,
+   "stayMinutes": 50,
+   "opens": "09:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "시장",
+    "떡볶이",
+    "곰장어"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-seomyeon",
+   "name": "서면 먹자골목",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.1563,
+   "lon": 129.0592,
+   "indoor": true,
+   "stayMinutes": 70,
+   "opens": "11:00",
+   "closes": "23:00",
+   "closedDays": [],
+   "tags": [
+    "서면",
+    "돼지국밥",
+    "밀면"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-nampo",
+   "name": "남포동 먹자골목",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.0979,
+   "lon": 129.0301,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "10:00",
+   "closes": "22:00",
+   "closedDays": [],
+   "tags": [
+    "남포",
+    "어묵",
+    "씨앗호떡"
+   ],
+   "source": "sample"
+  },
+  {
+   "id": "busan-gijang",
+   "name": "기장시장",
+   "city": "부산",
+   "category": "FOOD",
+   "lat": 35.2441,
+   "lon": 129.2192,
+   "indoor": true,
+   "stayMinutes": 60,
+   "opens": "09:00",
+   "closes": "20:00",
+   "closedDays": [],
+   "tags": [
+    "대게",
+    "기장"
+   ],
+   "source": "sample"
+  }
+ ]
+}
