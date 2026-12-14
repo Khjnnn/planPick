@@ -83,7 +83,8 @@ public final class StructuredPlaces {
         // 자막은 별도 시간 정보로만 합친다. 본문의 마지막 장소가 나머지 영상 전체를 가져가지 않게 한다.
         String body = text.captions().isEmpty() ? text.text() : text.text().split("\\n\\[자막]\\n", 2)[0];
         List<String> lines = body.lines().flatMap(StructuredPlaces::splitInlineFields)
-                .map(String::strip).filter(s -> !s.isBlank()).toList();
+                .flatMap(StructuredPlaces::splitNameAddress)
+                .map(s -> s.strip().replaceFirst("^[-•∙・]\\s+", "")).filter(s -> !s.isBlank()).toList();
         List<Heading> headings = headings(lines);
         var chapterTimes = new TreeMap<Integer, Heading>();
         for (Heading heading : headings) {
@@ -142,6 +143,30 @@ public final class StructuredPlaces {
         return parts.stream();
     }
 
+    // 로마자로 적은 한국·일본 주소: "12 Insadong-gil", "Jongno-gu", "Chuo-ku".
+    private static final Pattern ROMAN_ADDRESS = Pattern.compile(
+            "(?i)\\b\\d+(?:-\\d+)*\\s+[a-z]+-?(?:gil|ro|daero)\\b|\\b[a-z]+-(?:gu|ku|shi|si|gun|cho|machi)\\b");
+    private static final Pattern NAME_ADDRESS = Pattern.compile("^(.{2,60}?)\\s+[-–—|]\\s+(.{4,160})$");
+
+    /** "상호 - 주소" 한 줄을 상호 줄과 주소 줄로 나눈다. 오른쪽이 주소처럼 보일 때만 나눈다. */
+    static java.util.stream.Stream<String> splitNameAddress(String line) {
+        Matcher m = NAME_ADDRESS.matcher(line.strip());
+        if (line.length() > 240 || !m.matches()) return java.util.stream.Stream.of(line);
+        String left = m.group(1), right = m.group(2);
+        String leftValue = LABEL.matcher(left).replaceFirst("");
+        if (leftValue.isBlank() || ADDRESS.matcher(leftValue).find() || TIME_RANGE.matcher(line.strip()).matches()) {
+            return java.util.stream.Stream.of(line);
+        }
+        if (!ADDRESS.matcher(" " + right).find() && !looksLikeLocality(right) && !ROMAN_ADDRESS.matcher(right).find()) {
+            return java.util.stream.Stream.of(line);
+        }
+        return java.util.stream.Stream.of(left, right);
+    }
+
+    // "■ 상호", "[상호]", "【상호】" 처럼 목록 기호나 괄호로 감싼 줄. 근처에 주소·지도가 있을 때만 장소로 본다.
+    private static final Pattern BOXED = Pattern.compile("^[■□▶▷►●◆◇▪★☆]\\uFE0F?\\s*(.{1,60})$");
+    private static final Pattern BRACKETED = Pattern.compile("^[\\[【「『]\\s*([^\\]】」』]{1,50}?)\\s*[\\]】」』]$");
+
     /** 인트로, 객실 등 후보에서 제외한 챕터도 인접 장소의 자막 경계로 유지한다. */
     private record Heading(int index, String name, String time, int second) {}
 
@@ -169,7 +194,10 @@ public final class StructuredPlaces {
             } else if (label.find()) {
                 name = label.replaceFirst("");
             } else {
-                continue;
+                Matcher boxed = BOXED.matcher(line), bracketed = BRACKETED.matcher(line);
+                if (boxed.matches() && nearLocation(lines, i)) name = boxed.group(1).strip();
+                else if (bracketed.matches() && nearLocation(lines, i)) name = bracketed.group(1).strip();
+                else continue;
             }
             if (!PROMPT.matcher(name).find() && !ADDRESS_LABEL.matcher(name).matches() && !ADDRESS.matcher(name).find()
                     && !looksLikeLocality(name)
@@ -183,7 +211,8 @@ public final class StructuredPlaces {
     private static boolean nearLocation(List<String> lines, int index) {
         for (int i = index; i < Math.min(lines.size(), index + 4); i++) {
             String line = lines.get(i);
-            if (i > index && NUMBERED.matcher(line).matches()) break;
+            if (i > index && (NUMBERED.matcher(line).matches() || BOXED.matcher(line).matches()
+                    || BRACKETED.matcher(line).matches())) break;
             String value = LABEL.matcher(line).replaceFirst("");
             if (MAP.matcher(line).find() || ADDRESS.matcher(value).find() || i > index && looksLikeLocality(value)
                     || ADDRESS_LABEL.matcher(line).matches() || line.contains("추천 메뉴")) return true;
@@ -248,7 +277,7 @@ public final class StructuredPlaces {
             } else if (addr.matches()) {
                 address = addr.group(2);
             } else if (address.isEmpty() && (ADDRESS.matcher(value).find() && value.length() <= 180
-                    || looksLikeLocality(value))) {
+                    || looksLikeLocality(value) || ROMAN_ADDRESS.matcher(value).find() && value.length() <= 160)) {
                 address = value;
             } else {
                 content.add(value);
