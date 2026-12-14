@@ -5,7 +5,8 @@ const path = require('node:path');
 
 (async () => {
   const base = 'http://127.0.0.1:' + (Number(process.env.PORT) || 18790);
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const browser = await chromium.launch(process.env.CHROME_PATH
+    ? { executablePath: process.env.CHROME_PATH, headless: true } : { channel: 'chrome', headless: true });
   const p = await browser.newPage({ viewport: { width: 1320, height: 965 }, locale: 'ko-KR', acceptDownloads: true });
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
