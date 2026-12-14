@@ -53,13 +53,14 @@ public class SafeFetcher {
                 }
                 if (code != 200) {
                     res.body().close();
-                    throw new FetchException("페이지를 가져오지 못했습니다 (HTTP " + code + ").");
+                    throw new FetchException(statusReason(code) + " (HTTP " + code + ") 글을 복사해 붙여넣으면 계속할 수 있어요.");
                 }
                 String contentType = res.headers().firstValue("content-type").orElse("text/html");
                 byte[] body = readCapped(res.body());
                 return new Page(uri.toString(), contentType, new String(body, charset(contentType)));
             } catch (IOException e) {
-                throw new FetchException("페이지를 가져오지 못했습니다: " + e.getClass().getSimpleName());
+                throw new FetchException("페이지에 연결하지 못했어요(" + e.getClass().getSimpleName()
+                        + "). 네트워크가 막혔거나 사이트가 응답하지 않아요. 글을 복사해 붙여넣으면 계속할 수 있어요.");
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new FetchException("요청이 중단되었습니다.");
@@ -97,6 +98,16 @@ public class SafeFetcher {
     }
 
     public record Page(String url, String contentType, String body) {
+    }
+
+    /** 사이트가 거절한 이유를 사용자 말로 바꾼다. 로그인·지역·요청 수 제한은 붙여넣기로 이어갈 수 있다. */
+    static String statusReason(int code) {
+        return switch (code) {
+            case 401, 403 -> "로그인이 필요하거나 이 서버의 접근을 막은 페이지예요.";
+            case 404, 410 -> "페이지가 없거나 삭제됐어요.";
+            case 429 -> "사이트가 잠시 요청을 막았어요.";
+            default -> code >= 500 ? "사이트에서 오류가 났어요." : "페이지를 가져오지 못했어요.";
+        };
     }
 
     public static class FetchException extends RuntimeException {

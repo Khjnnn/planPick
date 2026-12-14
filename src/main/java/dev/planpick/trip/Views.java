@@ -26,7 +26,9 @@ public final class Views {
                            LodgingView lodging, ConstraintView constraints, List<WeatherDay> weather,
                            PlanView plan, Map<String, FactCheckResult> factChecks,
                            List<Suggestion> suggestions, String confirmedAt, Destination destination, boolean hasCatalog,
-                           Map<String, Lookup> locations, ManualDraft manual, List<Window> windows) {
+                           Map<String, Lookup> locations, ManualDraft manual, List<Window> windows,
+                           // 꼭 갈 곳의 우선순위(후보 id, 먼저 넣을 곳부터). 시간이 부족하면 앞쪽 장소를 먼저 넣는다.
+                           List<String> selectionOrder) {
     }
 
     public record Lookup(String status, List<GeoSearchService.Location> matches) {}

@@ -62,6 +62,8 @@ import java.util.stream.Collectors;
 public class TripService {
 
     private final Map<String, TripSession> trips = new ConcurrentHashMap<>();
+    /** 새 여행 저장 요청 id 와 만든 여행 id. 서버 메모리에만 두므로 재시작 전까지 같은 요청을 한 번만 처리한다. */
+    private final Map<String, String> createdByRequest = new ConcurrentHashMap<>();
     private final PlaceProvider places;
     private final WeatherProvider weatherProvider;
     private final SourceReader reader;
@@ -222,9 +224,42 @@ public class TripService {
         GeoPoint finish = input.hasEnd()
                 ? Destination.checkedPoint(destination.center(), input.endLat(), input.endLon(), input.confirmDistance())
                 : null;
+        String requestId = id == null && input.requestId() != null && !input.requestId().isBlank()
+                ? input.requestId().strip() : null;
+        String newId = UUID.randomUUID().toString();
+        if (requestId != null) {
+            String prior = createdByRequest.putIfAbsent(requestId, newId);
+            if (prior != null) {
+                TripSession existing = trips.get(prior);
+                if (existing == null) {
+                    throw new IllegalStateException("같은 저장 요청을 아직 처리하고 있어요. 잠시 뒤 내 여행에서 확인해 주세요.");
+                }
+                synchronized (existing) {
+                    return view(existing);
+                }
+            }
+        }
+        try {
+            return saveReservations(id, input, request, destination, zone, point, finish, newId);
+        } catch (RuntimeException e) {
+            if (requestId != null) {
+                createdByRequest.remove(requestId, newId);
+            }
+            throw e;
+        }
+    }
+
+    /** 이미 같은 요청으로 만든 여행이 있으면 그 id. 시간 초과 뒤 새로고침해도 만든 여행을 다시 열 수 있다. */
+    public java.util.Optional<String> createdBy(String requestId) {
+        return java.util.Optional.ofNullable(requestId == null ? null : createdByRequest.get(requestId.strip()))
+                .filter(trips::containsKey);
+    }
+
+    private Views.TripView saveReservations(String id, BookedTrip input, TripRequest request, Destination destination,
+                                            ZoneId zone, GeoPoint point, GeoPoint finish, String newId) {
         List<Booking> bookings = input.bookings();
         MoveScenario scenario = input.scenario() == null ? MoveScenario.BALANCED : input.scenario();
-        TripSession s = id == null ? new TripSession(UUID.randomUUID().toString(), request, scenario, places, destination) : session(id);
+        TripSession s = id == null ? new TripSession(newId, request, scenario, places, destination) : session(id);
         long revision;
         synchronized (s) {
             s.requireEditable();
@@ -501,6 +536,23 @@ public class TripService {
                 if (selected) {
                     s.markSelected(candidateId);
                 }
+            }
+            return view(s);
+        }
+    }
+
+    /** 꼭 갈 곳의 우선순위를 바꾼다. 지금 선택된 후보와 같은 목록이어야 하고, 만든 일정은 다시 만들게 한다. */
+    public Views.TripView setPriority(String id, List<String> order) {
+        TripSession s = session(id);
+        synchronized (s) {
+            if (order == null || !new java.util.HashSet<>(order).equals(new java.util.HashSet<>(s.selectionOrder()))
+                    || order.size() != s.selectionOrder().size()) {
+                throw new IllegalArgumentException("우선순위는 지금 선택한 장소를 한 번씩 모두 넣어 주세요.");
+            }
+            if (!order.equals(s.selectionOrder())) {
+                s.invalidatePlan();
+                s.selectionOrder.clear();
+                s.selectionOrder.addAll(order);
             }
             return view(s);
         }
@@ -1134,7 +1186,7 @@ public class TripService {
                 List.copyOf(s.candidates.values()), List.copyOf(s.sources), List.copyOf(s.bookings),
                 lodgingView(s), cv, weather, plan, Map.copyOf(s.factChecks), suggestions(s, plan),
                 s.confirmedAt == null ? null : s.confirmedAt.toString(), s.destination, s.places.hasCatalog(),
-                Map.copyOf(s.locations), s.manual, windows(ctx));
+                Map.copyOf(s.locations), s.manual, windows(ctx), s.selectionOrder());
     }
 
     private static List<Views.Window> windows(PlanningContext ctx) {

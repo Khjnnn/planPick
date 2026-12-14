@@ -56,7 +56,8 @@ public class UrlGuard {
         try {
             addresses = resolver.resolve(host);
         } catch (UnknownHostException e) {
-            throw new BlockedUrlException("주소를 찾을 수 없습니다.");
+            throw new BlockedUrlException(host + " 서버 주소를 확인하지 못했어요. 주소가 틀렸거나 네트워크가 막혔을 수 "
+                    + "있어요. 글을 복사해 붙여넣으면 계속할 수 있어요.");
         }
         for (InetAddress a : addresses) {
             if (isInternal(a)) {

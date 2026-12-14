@@ -38,7 +38,8 @@ function routeSketch(lodging,stops,width=960,height=440,end=null){
     return 2*R*Math.asin(Math.sqrt(Math.min(1,h)));
   }
   const startLabel=lodging?.kind&&lodging.kind!=='LODGING'?'출':'숙';
-  const startName=startLabel==='숙'?'숙소':'출발 위치';
+  // 역·공항에서 시작하면 그 이름을 쓴다. 이름이 없을 때만 '출발 위치'로 적는다.
+  const startName=startLabel==='숙'?'숙소':String(lodging?.name||'출발 위치').replace(/\s+/g,' ').trim();
   const places=[lodging,...stops].map((p,i)=>({
     lat:p?.lat,lon:p?.lon,label:i?String(p?.order??i):startLabel,
     name:String(p?.name||(i?'방문지':startName)).replace(/\s+/g,' ').trim(),color:i?blue:ink

@@ -64,6 +64,13 @@ public class TripController {
         return trips.saveReservations(null, body);
     }
 
+    /** 저장 응답을 못 받았을 때 같은 요청으로 만든 여행이 있는지 확인한다. */
+    @GetMapping("/trips/created/{requestId}")
+    public Map<String, String> created(@PathVariable String requestId) {
+        return trips.createdBy(requestId).map(id -> Map.of("id", id))
+                .orElseThrow(() -> new TripService.NotFoundException("아직 만들어진 여행이 없어요."));
+    }
+
     @PutMapping("/trips/{id}/reservations")
     public Views.TripView reservations(@PathVariable String id, @Valid @RequestBody BookedTrip body) {
         return trips.saveReservations(id, body);
@@ -85,6 +92,14 @@ public class TripController {
     @PostMapping("/trips/{id}/places")
     public Views.TripView addPlace(@PathVariable String id, @Valid @RequestBody TripPlaces.Input body) {
         return trips.addPlace(id, body);
+    }
+
+    public record PriorityBody(@NotNull List<String> order) {
+    }
+
+    @PutMapping("/trips/{id}/priority")
+    public Views.TripView priority(@PathVariable String id, @Valid @RequestBody PriorityBody body) {
+        return trips.setPriority(id, body.order());
     }
 
     @PostMapping("/trips/{id}/places/{placeId}")

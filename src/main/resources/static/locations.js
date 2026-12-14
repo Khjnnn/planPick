@@ -24,7 +24,7 @@ let destination=presets[0], hotelAddress='', resolving=null;
 let endPoint=null;
 // 화면에 마지막으로 반영한 기준점 종류. 날짜를 바꿔 종류가 달라지면 이전 위치를 숙소로 넘기지 않는다.
 let shownBase='LODGING';
-const baseNames={LODGING:'숙소',STATION:'도착역',PLACE:'출발 위치'};
+const baseNames={LODGING:'숙소',STATION:'도착역·공항',PLACE:'출발 위치'};
 const sameDayForm=()=>!!val('arrivalDate') && val('arrivalDate')===val('departureDate');
 const formBase=()=>sameDayForm()?$('reservations').elements.baseKind.value:'LODGING';
 // 저장된 여행의 기준점. 예전 파일에는 kind가 없으므로 숙소로 본다.

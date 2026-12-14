@@ -53,6 +53,39 @@ class DayTripBaseTest {
     }
 
     @Test
+    void priorityCanBeShownAndChanged() throws Exception {
+        String id = read(json(post("/api/trips/booked"), dayTrip()), 200).path("id").asText();
+        String trip = "/api/trips/" + id;
+        read(post(trip + "/places/busan-haeundae"), 200);
+        JsonNode view = read(post(trip + "/places/busan-gamcheon"), 200);
+        List<String> order = new ArrayList<>();
+        view.path("selectionOrder").forEach(n -> order.add(n.asText()));
+        assertThat(order).hasSize(2);
+        List<String> reversed = new ArrayList<>(order);
+        java.util.Collections.reverse(reversed);
+        JsonNode changed = read(json(put(trip + "/priority"),
+                mapper.createObjectNode().set("order", mapper.valueToTree(reversed))), 200);
+        List<String> after = new ArrayList<>();
+        changed.path("selectionOrder").forEach(n -> after.add(n.asText()));
+        assertThat(after).isEqualTo(reversed);
+        read(json(put(trip + "/priority"), mapper.createObjectNode().set("order", mapper.valueToTree(List.of(order.get(0))))), 400);
+    }
+
+    @Test
+    void savingTheSameNewTripTwiceMakesOneTrip() throws Exception {
+        ObjectNode body = dayTrip().put("requestId", "req-dup-1");
+        String first = read(json(post("/api/trips/booked"), body), 200).path("id").asText();
+        String second = read(json(post("/api/trips/booked"), body), 200).path("id").asText();
+        assertThat(second).isEqualTo(first);
+        assertThat(read(get("/api/trips/created/req-dup-1"), 200).path("id").asText()).isEqualTo(first);
+        read(get("/api/trips/created/req-unknown"), 404);
+        // 요청 id 가 다르면 새 여행이다.
+        String other = read(json(post("/api/trips/booked"), dayTrip().put("requestId", "req-dup-2")), 200)
+                .path("id").asText();
+        assertThat(other).isNotEqualTo(first);
+    }
+
+    @Test
     void stationDayTripMakesNoHotelBooking() throws Exception {
         JsonNode trip = read(json(post("/api/trips/booked"), dayTrip()), 200);
         assertThat(trip.path("bookings")).extracting(b -> b.path("kind").asText()).containsExactly("TRAIN", "TRAIN");

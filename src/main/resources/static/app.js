@@ -102,6 +102,33 @@ function screen(id) {
   window.scrollTo(0,0);
   document.querySelector('main section:not([hidden]) h1').focus({preventScroll:true});
 }
+// 새 여행 저장 요청마다 id 를 붙여 둔다. 응답을 못 받고 같은 내용으로 다시 저장하면 같은 id 를 보내
+// 서버가 여행을 두 번 만들지 않고, 새로고침해도 만든 여행을 찾아 열 수 있다.
+function pendingCreate(value) {
+  try {
+    if(value) sessionStorage.setItem('planpick.pending',JSON.stringify(value));
+    else if(value===null) sessionStorage.removeItem('planpick.pending');
+    return JSON.parse(sessionStorage.getItem('planpick.pending')||'null');
+  } catch { return null; }
+}
+function pendingRequest(body) {
+  const {requestId,...rest}=body;
+  const key=JSON.stringify(rest);
+  const saved=pendingCreate();
+  if(saved&&saved.key===key) return saved.id;
+  const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
+  pendingCreate({id,key});
+  return id;
+}
+async function recoverPending() {
+  const saved=pendingCreate();
+  if(!saved) return null;
+  try {
+    const found=await api('/trips/created/'+encodeURIComponent(saved.id));
+    pendingCreate(null);
+    return found.id;
+  } catch { return null; }
+}
 function remember(id) {
   try {
     if(id) sessionStorage.setItem('planpick.trip',id);
@@ -143,8 +170,17 @@ function timeOf(kind) {
   const date=val(kind+'Date'), time=val(kind+'Time');
   return date && time ? date+'T'+time : '';
 }
+// 당일치기는 도착 시각부터 움직일 수 있게, 사용자가 바꾸지 않은 하루 시작 시각을 도착 시각에 맞춘다.
+function syncDayStart() {
+  const input=$('dayStart');
+  if(input.dataset.touched) return;
+  const arrival=val('arrivalTime');
+  input.value=sameDayForm()&&arrival?(arrival<'09:30'?arrival:'09:30'):'09:30';
+}
+$('dayStart').addEventListener('input',()=>{$('dayStart').dataset.touched='1';});
 function preview() {
   syncBase();
+  syncDayStart();
   const a=timeOf('arrival'), b=timeOf('departure'), base=formBase();
   const days=a&&b ? (Date.parse(b.slice(0,10))-Date.parse(a.slice(0,10)))/86400000+1 : 0;
   const length=days>0 && days<=7 ? days===1 ? '당일 여행' : `${days-1}박 ${days}일` : '여행 기간 미정';
@@ -254,6 +290,7 @@ function loadForm() {
   $('hotelCoords').value='';
   $('hotelCoords').setCustomValidity('');
   $('dayStart').value=t.dayStart.slice(0,5);
+  $('dayStart').dataset.touched='1';
   $('dayEnd').value=t.dayEnd.slice(0,5);
   $('pace').value=t.pace;
   $('scenario').value=trip.scenario;
@@ -350,10 +387,12 @@ $('reservations').onsubmit=e=>{
   if(trip&&!editing&&!confirm('다른 여행지로 새 일정을 시작할까요? 현재 선택한 장소와 링크는 새 일정에 옮겨지지 않아요.')) return;
   // 교통편·숙소를 저장하면 서버가 만들어 둔 자동 일정과 사실 확인 결과를 지우므로 먼저 알린다.
   if(editing&&trip.plan&&!confirm('교통편이나 숙소를 저장하면 지금 만든 일정과 확인 결과가 지워지고 다시 만들어야 해요. 고른 장소와 직접 짠 초안은 남아요. 저장할까요?')) return;
+  if(!editing) body.requestId=pendingRequest(body);
   run('교통편과 날씨를 확인하고 있어요',async()=>{
     try {
       trip=await api(editing?url('/reservations'):'/trips/booked',editing?'PUT':'POST',body);
     } catch(err){message(err.message,'formError');return;}
+    if(!editing) pendingCreate(null);
     remember(trip.id);
     $('query').value='';
     if(!editing) $('url').value=$('pasted').value='';
@@ -364,7 +403,12 @@ $('reservations').onsubmit=e=>{
 // 장소 검색과 후보 선택
 const link = (href,label) => /^https:\/\//.test(href||'') ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>` : '';
 const credit = ` · ${link('https://open-meteo.com/','Open-Meteo')} (${link('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')})`;
-const selected = ()=>trip.candidates.filter(c=>c.selected);
+// 꼭 갈 곳은 우선순위 순서로 보여 준다. 시간이 부족하면 앞쪽 장소를 먼저 넣는다.
+const selected = ()=>{
+  const order=trip.selectionOrder||[];
+  const rank=c=>{const i=order.indexOf(c.id);return i<0?order.length:i;};
+  return trip.candidates.filter(c=>c.selected).sort((a,b)=>rank(a)-rank(b));
+};
 const tripLine = ()=>`${pretty(trip.constraints.arrival)} ${modes[trip.constraints.arrivalMode][0]} 도착 – ${pretty(trip.constraints.departure)} ${modes[trip.constraints.departureMode][0]} 출발`;
 const baseLine = ()=>{
   const h=hotelBooking(), base=tripBase();
@@ -389,8 +433,11 @@ function renderChoices() {
   $('picked').innerHTML=`<h3>${esc(trip.request.city)} · ${trip.request.days}일</h3>
     <p>${tripLine()}</p><p>${esc(baseLine())}</p>
     <h2>꼭 갈 곳 <span class="blue">${picks.length}</span></h2>
-    ${picks.map(c=>`<div class="spread"><b>${tag(candidateType(c))} ${esc(c.name)}</b>
-      <button class="plain" data-remove="${esc(c.id)}" aria-label="${esc(c.name)} 선택 해제">해제</button></div>`).join('')||
+    ${picks.length>1?'<p class="hint">시간이 부족하면 위쪽 장소부터 넣어요. 화살표로 순서를 바꿀 수 있어요.</p>':''}
+    ${picks.map((c,i)=>`<div class="spread priority"><b><span class="rank" aria-label="우선순위 ${i+1}">${i+1}</span>${tag(candidateType(c))} ${esc(c.name)}</b>
+      <span class="rankButtons">${picks.length>1?`<button class="plain" data-up="${esc(c.id)}" ${i===0?'disabled':''} aria-label="${esc(c.name)} 우선순위 올리기">↑</button>
+      <button class="plain" data-down="${esc(c.id)}" ${i===picks.length-1?'disabled':''} aria-label="${esc(c.name)} 우선순위 내리기">↓</button>`:''}
+      <button class="plain" data-remove="${esc(c.id)}" aria-label="${esc(c.name)} 선택 해제">해제</button></span></div>`).join('')||
       (needsPlace?'<p>방문할 장소를 한 곳 이상 담아 주세요.</p>':`<p>선택한 곳이 없으면 ${esc(tripBase().start)} 근처부터 추천해요.</p>`)}
     ${statusInfo.claude?`<label>일정 생성 방식<select id="engine">
       <option value="baseline">기본 플래너</option><option value="claude">Claude</option></select></label>`:''}
@@ -504,8 +551,9 @@ function changeChoice(work) {
 $('places').onclick=e=>{
   const button=e.target.closest('button');
   if(!button) return;
-  const {pick,remove,resolve,editday,add,act,jump}=button.dataset;
+  const {pick,remove,resolve,editday,add,act,jump,up,down}=button.dataset;
   if(jump) return jumpTo(jump);
+  if(up||down) return movePriority(up||down,up?-1:1);
   if(act) return draftAction(button);
   if(editday) return switchMode(true,+editday);
   if(add) return addCandidate(trip.candidates.find(c=>c.id===add));
@@ -518,6 +566,14 @@ $('places').onclick=e=>{
     changeChoice(()=>c?choose(c.id,false):api(url('/places/'+encodeURIComponent(pick)),'POST'));
   } else if(remove) changeChoice(()=>choose(remove,false));
 };
+function movePriority(id,step) {
+  const order=selected().map(c=>c.id);
+  const i=order.indexOf(id), j=i+step;
+  if(i<0||j<0||j>=order.length) return;
+  [order[i],order[j]]=[order[j],order[i]];
+  if(trip.plan&&!confirm('우선순위를 바꾸면 지금 만든 일정이 지워지고 다시 만들어야 해요. 바꿀까요?')) return;
+  changeChoice(()=>api(url('/priority'),'PUT',{order}));
+}
 $('custom').ontoggle=()=>{
   if(!$('custom').open) {
     if(resolving) resetManual();
@@ -811,6 +867,8 @@ async function init() {
   await listTrips();
   let id;
   try {id=sessionStorage.getItem('planpick.trip');}catch{return;}
+  // 저장 응답을 받기 전에 새로고침했으면 그 요청으로 만든 여행을 찾아 연다.
+  if(!id) { id=await recoverPending(); if(id) remember(id); }
   if(!id) return;
   try {
     trip=await api('/trips/'+encodeURIComponent(id));

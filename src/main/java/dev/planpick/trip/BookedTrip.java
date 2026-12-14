@@ -27,7 +27,9 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
                          @Valid Destination destination, TransportType arrivalMode, TransportType departureMode,
                          @Size(max = 100) String arrivalStation, @Size(max = 100) String departureStation,
                          boolean confirmDistance, TripBase.Kind baseKind, @Size(max = 100) String endName,
-                         Double endLat, Double endLon) {
+                         Double endLat, Double endLon,
+                         // 같은 저장 요청을 두 번 보내도(시간 초과 뒤 다시 누르기, 빠른 연속 클릭) 여행을 한 번만 만든다.
+                         @Size(max = 64) String requestId) {
 
     public BookedTrip {
         arrivalMode = arrivalMode == null ? TransportType.FLIGHT : arrivalMode;
