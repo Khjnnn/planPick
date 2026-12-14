@@ -313,3 +313,5 @@ footer{flex-wrap:wrap}
 .myTrips li .hint{display:block}
 .tripActions{display:flex;gap:6px;flex-wrap:wrap}
 .fileButton{cursor:pointer;display:inline-flex;align-items:center}
+
+.travel .estimate{display:inline-block;margin-left:4px;padding:0 6px;border-radius:999px;font-size:.75em;line-height:1.6;background:var(--light);color:var(--muted)}

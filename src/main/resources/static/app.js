@@ -485,11 +485,13 @@ $('manualForm').onsubmit=e=>{
 $('placeLat').onchange=$('placeLon').onchange=()=>{unconfirmedOptions=[];placeAddress='';$('placeAccuracy').textContent='';drawPin(true);};
 
 // 일정과 이동
+// 이동 시간과 요금은 직선 거리로 어림한 값이다. 요금 기준이 국내 요금이라 해외 여행에서는 보여 주지 않는다.
 function leg(l) {
   if(!l) return '';
-  const options=l.options.map(o=>`${{WALK:'도보',TRANSIT:'대중교통',TAXI:'택시'}[o.mode]} ${o.minutes}분${o.fareWon?' '+o.fareWon.toLocaleString()+'원':''}`).join(' · ');
-  return `<details class="travel"><summary>${esc(l.mode)} 약 ${l.minutes}분 · ${l.km}km ${l.fareWon?' · '+l.fareWon.toLocaleString()+'원':''}</summary>
-    <p>${esc(options)}</p>${link(l.kakaoUrl,'카카오맵 길찾기')} ${link(l.googleUrl,'Google 지도')}</details>`;
+  const fare=w=>trip.destination?.countryCode==='KR'&&w?' '+w.toLocaleString()+'원':'';
+  const options=l.options.map(o=>`${{WALK:'도보',TRANSIT:'대중교통',TAXI:'택시'}[o.mode]} ${o.minutes}분${fare(o.fareWon)}`).join(' · ');
+  return `<details class="travel"><summary>${esc(l.mode)} 약 ${l.minutes}분 · 직선 ${l.km}km${fare(l.fareWon)?' ·'+fare(l.fareWon):''} <span class="estimate">추정</span></summary>
+    <p>${esc(options)}</p><p class="hint">직선 거리로 어림한 시간이에요. 실제 경로와 시간은 지도 앱 길찾기로 확인해 주세요.</p>${link(l.kakaoUrl,'카카오맵 길찾기')} ${link(l.googleUrl,'Google 지도')}</details>`;
 }
 const timeOffset=(t,n)=>new Date(Date.parse('2000-01-01T'+t+'Z')+n*60000).toISOString().slice(11,16);
 function timeline(d) {
