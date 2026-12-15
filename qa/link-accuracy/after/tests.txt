@@ -1,0 +1,23 @@
+2026-12-15 KST  6456de460372d8190b606fcf7219c213c79ef016
+JDK 21 / Windows / Chrome
+Gradle test XML totals {"tests": 323, "failures": 0, "errors": 0, "skipped": 0}
+
+python -X utf8 qa/reliability/run_local.py --all
+Running a01
+Running a02
+Running a03
+Running a04
+Running api-stall
+Running caption-check
+Running day-trip
+Running flow
+Running guards
+Running image-export
+Running pin-entry
+Running post-hours
+Running priority
+Running qa-clicks
+Running reservation-edit
+Running viewports
+Running zero
+실패: 없음 (17/17 통과)

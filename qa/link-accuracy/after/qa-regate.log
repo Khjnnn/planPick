@@ -1,0 +1,3 @@
+{"mode": "env", "offline": true, "claude": false, "extractor": "dictionary", "plan": "baseline", "explicitClaude": 409, "facts": 200, "booking": 409, "localClaudeRequests": 0, "passed": true}
+{"mode": "jvm", "offline": true, "claude": false, "extractor": "dictionary", "plan": "baseline", "explicitClaude": 409, "facts": 200, "booking": 409, "localClaudeRequests": 0, "passed": true}
+{"mode": "control", "offline": false, "claude": true, "extractor": "claude", "localClaudeRequests": 1, "passed": true}

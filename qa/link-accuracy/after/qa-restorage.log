@@ -1,0 +1,18 @@
+PASS same request before restart
+PASS valid backup imported independently
+PASS explicit save recreates missing file
+PASS external change not overwritten
+PASS reject trailing backup data b'garbage'
+PASS reject trailing backup data b'{'
+PASS reject trailing backup data b'{}'
+PASS reject trailing backup data b'null'
+PASS reject trailing backup data b'\n[]'
+PASS reject trailing backup data b'\n0'
+PASS reject backup: missing confirmed run
+PASS reject backup: unknown version
+PASS inline map pin before restart
+PASS failed write reported to client
+PASS reservation rollback after restart
+PASS completed location survives restart
+PASS request lookup after restart
+PASS no duplicate after restart

@@ -1,0 +1,1 @@
+days=3 breakLastOrder=false total=200 states=281605 fewer=0 priority=0 travel=0 invalid=0 worstMs=32
