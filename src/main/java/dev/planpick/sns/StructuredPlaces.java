@@ -631,6 +631,13 @@ public final class StructuredPlaces {
         }
         if (!dish.isBlank() && item.feature.isBlank()) item.feature = "소개 메뉴 · " + dish;
         PlaceHighlights.summarize(item, content);
+        if (address.isEmpty() && item.areaHint.isBlank()) {
+            // 주소가 없을 때 원문의 역·동네 이름을 근거로 남겨 같은 이름의 다른 지점과 구별한다(C05).
+            List<String> clues = AreaNames.clues(String.join(" ", content));
+            if (!clues.isEmpty() && !item.reason.contains("원문 단서")) {
+                item.reason += " · 원문 단서 " + String.join("·", clues.subList(0, Math.min(3, clues.size())));
+            }
+        }
         if (!price.isEmpty() && !item.feature.contains(price)) {
             String withPrice = item.feature.isBlank() ? "가격 " + price : item.feature + " · 가격 " + price;
             if (withPrice.length() <= 90) item.feature = withPrice;

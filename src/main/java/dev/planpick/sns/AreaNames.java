@@ -102,4 +102,25 @@ public final class AreaNames {
         if (found.equals(dest)) return "";
         return found;
     }
+
+    private static final Pattern STATION = Pattern.compile("([가-힣]{2,6})역(?=$|[^가-힣]|에서|으로|에|앞|근처|부근|출구|쪽)");
+    private static final Pattern AREA = Pattern.compile("(?:^|[^가-힣])([가-힣]{2,5}(?:동|읍|면|군|구))(?=$|[^가-힣]|에서|에|쪽|근처)");
+
+    /** 원문에 나온 역·동네 이름. 검색어로 보내지 않고 결과 정렬과 확인 안내에만 쓴다(C05). */
+    public static List<String> clues(String text) {
+        List<String> found = new ArrayList<>();
+        if (text == null || text.isBlank()) return found;
+        Matcher station = STATION.matcher(text);
+        while (station.find()) {
+            String stem = station.group(1);
+            if (!stem.matches(".*(?:지|구|영|무|사|이|에서)$") && !found.contains(stem + "역")) found.add(stem + "역");
+        }
+        Matcher area = AREA.matcher(text);
+        while (area.find()) {
+            String place = area.group(1);
+            if (!place.matches(".*(?:입구|출구|전구|가구|친구|도구|연구|요구|운동|활동|행동|감동|이동|자동|반면|측면|정면|화면|라면|냉면|밀면|쫄면)$")
+                    && !found.contains(place)) found.add(place);
+        }
+        return found;
+    }
 }

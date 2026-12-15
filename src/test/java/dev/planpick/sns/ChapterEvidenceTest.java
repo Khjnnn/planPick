@@ -62,4 +62,15 @@ class ChapterEvidenceTest {
         assertThat(all(soup)).doesNotContain("김밥").doesNotContain("갈치");
         assertThat(all(named(found, "은빛갈치"))).doesNotContain("미역국");
     }
+
+    @Test
+    void stationAndAreaCluesAreKeptAsEvidenceWhenThereIsNoAddress() {
+        var cues = List.of(new SourceText.Cue(25 * 60 + 30, "자갈치역에서 내려서 조금 걸으면 나와요"),
+                new SourceText.Cue(25 * 60 + 50, "아구찜이 매콤하고 양이 많아요"));
+        var found = parse("25:20 바다식당\n26:26 경주", cues);
+        assertThat(found.places).extracting(p -> p.name).containsExactly("바다식당");
+        assertThat(found.places.getFirst().reason).contains("원문 단서 자갈치역");
+        assertThat(AreaNames.clues("이 지역은 처음인데 남포동 쪽으로 걸었어요. 냉면도 먹고 운동도 했어요"))
+                .containsExactly("남포동");
+    }
 }

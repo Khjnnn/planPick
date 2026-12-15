@@ -58,6 +58,28 @@ public class CandidateLocator {
     }
 
     public List<Location> locate(String name, String areaHint, String city, String countryCode, double lat, double lon) {
+        return locate(name, areaHint, "", city, countryCode, lat, lon);
+    }
+
+    /**
+     * clues 는 원문의 역·동네 단서다. 같은 이름의 여러 지점 중 단서와 맞는 곳을 먼저 보여 주고,
+     * 단서가 있는데 어떤 결과와도 맞지 않으면 하나뿐이어도 확인을 요청한다.
+     */
+    public List<Location> locate(String name, String areaHint, String clueText, String city, String countryCode, double lat, double lon) {
+        List<String> clues = dev.planpick.sns.AreaNames.clues(clueText);
+        List<Location> found = locateByHint(name, areaHint, city, countryCode, lat, lon);
+        if (clues.isEmpty() || found.isEmpty()) return found.stream().limit(3).toList();
+        java.util.function.ToIntFunction<Location> score = p -> {
+            String address = NameMatcher.normalize(p.address() + " " + p.name());
+            return (int) clues.stream().filter(c -> address.contains(NameMatcher.normalize(c.replaceFirst("역$", "")))).count();
+        };
+        List<Location> ordered = found.stream()
+                .sorted(java.util.Comparator.comparingInt(score).reversed()).toList();
+        if (score.applyAsInt(ordered.getFirst()) == 0) return ordered.stream().limit(3).map(CandidateLocator::forReview).toList();
+        return ordered.stream().limit(3).toList();
+    }
+
+    private List<Location> locateByHint(String name, String areaHint, String city, String countryCode, double lat, double lon) {
         if (name == null || name.isBlank() || name.length() > 80 || PRIVATE.matcher(name).find()
                 || city == null || countryCode == null || !countryCode.matches("[A-Z]{2}")
                 || !GeoSearchService.valid(lat, lon)) return List.of();
@@ -185,7 +207,7 @@ public class CandidateLocator {
                     if (unique.stream().noneMatch(other -> distance(here, other) < 0.02)) unique.add(p);
                 });
         boolean ambiguous = unique.size() > 1;
-        return unique.stream().limit(3).map(p -> ambiguous ? forReview(p) : p).toList();
+        return unique.stream().limit(8).map(p -> ambiguous ? forReview(p) : p).toList();
     }
 
     private static Location forReview(Location p) {

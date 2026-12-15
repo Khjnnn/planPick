@@ -81,7 +81,7 @@ public final class CandidateLookups {
             try {
                 List<Location> matches = evidence.locate(c, country, origin)
                         .map(point -> List.of(locator.refine(point, c.name(), country)))
-                        .orElseGet(() -> locator.locate(c.name(), c.areaHint(), city, country, origin.lat(), origin.lon())
+                        .orElseGet(() -> locator.locate(c.name(), c.areaHint(), clueText(c), city, country, origin.lat(), origin.lon())
                                 .stream().filter(Objects::nonNull).limit(3).toList());
                 String status = matches.isEmpty() ? "NOT_FOUND"
                         : matches.size() > 1 || matches.getFirst().approximate() ? "CHECK" : "FOUND";
@@ -90,6 +90,12 @@ public final class CandidateLookups {
                 finish(s, task, "UNAVAILABLE", List.of());
             }
         }
+    }
+
+    /** 위치 정렬에만 쓰는 원문 단서. 외부 검색어에는 넣지 않는다. */
+    private static String clueText(Candidate c) {
+        return String.join(" ", java.util.Objects.toString(c.reason(), ""), java.util.Objects.toString(c.quote(), ""),
+                c.feature(), c.tip());
     }
 
     private void finish(TripSession s, Task task, String status, List<Location> matches) {

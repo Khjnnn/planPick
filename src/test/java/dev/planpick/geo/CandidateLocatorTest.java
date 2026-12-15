@@ -54,6 +54,31 @@ class CandidateLocatorTest {
     }
 
     @Test
+    void sourceClueLikeAStationPutsTheMatchingBranchFirstButStillAsksToCheck() {
+        client.catalog = """
+                {"rows":[
+                  {"row":{"상호명":"바다식당","도로명주소":"부산광역시 동래구 별빛로 11","위도":35.20,"경도":129.08}},
+                  {"row":{"상호명":"바다식당","도로명주소":"부산광역시 기장군 기장읍 구름길 3","위도":35.24,"경도":129.22}},
+                  {"row":{"상호명":"바다식당","도로명주소":"부산광역시 중구 자갈치로 51-2","위도":35.097,"경도":129.030}},
+                  {"row":{"상호명":"바다식당","도로명주소":"부산광역시 동구 달빛로 5","위도":35.13,"경도":129.04}}
+                ]}""";
+        var plain = locator.locate("바다식당", "", "", "부산", "KR", 35.156, 129.142);
+        assertThat(plain.getFirst().address()).doesNotContain("자갈치로");
+        var clued = locator.locate("바다식당", "", "영상 25:20 · 원문 단서 자갈치역 · 아구찜이 맛있어요", "부산", "KR", 35.156, 129.142);
+        assertThat(clued.getFirst().address()).contains("자갈치로 51-2");
+        assertThat(clued).allMatch(GeoSearchService.Location::approximate);
+        // 단서는 검색어로 보내지 않는다.
+        assertThat(client.urls).noneMatch(u -> u.contains("자갈치") || u.contains("아구"));
+        // 단서와 맞는 결과가 없으면 하나뿐이어도 확정하지 않는다.
+        client.catalog = """
+                {"rows":[{"row":{"상호명":"노을분식","도로명주소":"부산광역시 기장군 기장읍 구름길 7","위도":35.24,"경도":129.22}}]}""";
+        assertThat(locator.locate("노을분식", "", "", "부산", "KR", 35.156, 129.142))
+                .singleElement().matches(p -> !p.approximate());
+        assertThat(locator.locate("노을분식", "", "서면역 근처", "부산", "KR", 35.156, 129.142))
+                .singleElement().matches(GeoSearchService.Location::approximate);
+    }
+
+    @Test
     void explicitRoadAddressWinsOverAPublicRecordForAnotherBranch() {
         client.catalog = """
                 {"rows":[{"row":{"상호명":"바다식당","도로명주소":"부산광역시 서구 달빛길 77","위도":35.15,"경도":129.12}}]}""";
