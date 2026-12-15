@@ -1,5 +1,7 @@
 package dev.planpick.geo;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.planpick.domain.GeoPoint;
 import org.springframework.beans.factory.annotation.Value;
@@ -33,7 +35,8 @@ public class GeoSearchService {
     private final MapConfig maps;
 
     /** 브라우저 SDK에 쓰는 공개 키만 반환한다. 인증용 서버 키는 직렬화하지 않는다. */
-    public record MapConfig(String kakaoJsKey, String googleJsKey, boolean kakaoSearch, boolean googleSearch) {}
+    public record MapConfig(String kakaoJsKey, String googleJsKey, boolean kakaoSearch, boolean googleSearch,
+                            boolean offline) {}
 
     MapConfig mapConfig() {
         return maps;
@@ -51,8 +54,11 @@ public class GeoSearchService {
         String kakaoBrowser = browserKey(kakaoJsKey);
         String googleBrowser = browserKey(googleJsKey);
         // Places 결과는 Google 지도에서만 표시할 수 있다. 브라우저 키가 없으면 기존 검색을 쓴다.
-        this.maps = new MapConfig(kakaoBrowser, googleBrowser, !this.kakaoKey.isEmpty(),
-                !googleBrowser.isEmpty() && google.configured());
+        boolean offline = Offline.on();
+        // 오프라인이면 브라우저에 지도 키를 주지 않아 SDK와 타일도 요청하지 않게 한다.
+        this.maps = offline ? new MapConfig("", "", false, false, true)
+                : new MapConfig(kakaoBrowser, googleBrowser, !this.kakaoKey.isEmpty(),
+                !googleBrowser.isEmpty() && google.configured(), false);
         this.photonBase = photonBase.replaceFirst("/+$", "");
     }
 

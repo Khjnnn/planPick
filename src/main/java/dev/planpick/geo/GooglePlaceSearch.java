@@ -1,5 +1,7 @@
 package dev.planpick.geo;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -149,6 +151,7 @@ public class GooglePlaceSearch {
 
     private List<Location> fetchNow(HttpRequest.Builder request, String country, boolean geocoding)
             throws IOException, InterruptedException {
+        Offline.check("Google 지도 검색");
         JsonNode json;
         try {
             var response = transport.send(request.timeout(Duration.ofSeconds(6)).header("X-Goog-Api-Key", key)

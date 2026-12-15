@@ -1,5 +1,7 @@
 package dev.planpick.sns;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.planpick.config.PlanPickProperties;
@@ -45,6 +47,10 @@ public class YtDlpYoutubeReader implements YoutubeReader {
     public SourceText read(String videoId) {
         if (videoId == null || !videoId.matches("[A-Za-z0-9_-]{11}")) {
             throw new IllegalArgumentException("유튜브 영상 ID가 올바르지 않습니다.");
+        }
+        if (Offline.on()) {
+            // yt-dlp 프로세스도 띄우지 않는다.
+            throw new SafeFetcher.FetchException("오프라인 모드라 유튜브를 읽지 않았어요. " + PASTE);
         }
         Path directory = null;
         try {

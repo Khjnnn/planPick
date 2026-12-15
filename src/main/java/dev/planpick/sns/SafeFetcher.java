@@ -1,5 +1,7 @@
 package dev.planpick.sns;
 
+import dev.planpick.config.Offline;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -19,6 +21,7 @@ public class SafeFetcher {
 
     static final int MAX_BYTES = 2 * 1024 * 1024;
     static final int MAX_REDIRECTS = 3;
+    static final String OFFLINE = "오프라인 모드라 링크를 열지 않았어요. 제목·설명·자막이나 캡션을 붙여넣으면 이어서 진행할 수 있어요.";
     static final String USER_AGENT = "PlanPickBot/0.1 (+portfolio demo)";
     private static final Pattern CHARSET = Pattern.compile("charset=([\\w-]+)", Pattern.CASE_INSENSITIVE);
 
@@ -33,6 +36,9 @@ public class SafeFetcher {
     }
 
     public Page fetch(String url) {
+        if (Offline.on()) {
+            throw new FetchException(OFFLINE);
+        }
         URI uri = guard.check(url);
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             try {

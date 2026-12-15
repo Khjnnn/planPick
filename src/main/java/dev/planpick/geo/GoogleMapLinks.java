@@ -1,5 +1,7 @@
 package dev.planpick.geo;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.planpick.geo.GeoSearchService.Location;
 import dev.planpick.sns.UrlGuard;
@@ -154,6 +156,7 @@ public class GoogleMapLinks {
     }
 
     private static String request(URI uri, int maxBytes) throws IOException {
+        Offline.check("지도 링크 확인");
         HttpURLConnection connection = (HttpURLConnection) uri.toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
         connection.setConnectTimeout(3000);

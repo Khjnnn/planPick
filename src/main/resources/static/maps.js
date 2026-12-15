@@ -221,6 +221,15 @@ const tripMaps=(()=>{
     try {
       const config=await getMapConfig();
       if(!current()) return;
+      if(config.offline) {
+        clearTimeout(timer);
+        discard(id);
+        node.hidden=false;
+        node.classList.add('errorMap');
+        node.textContent='오프라인 모드라 지도를 불러오지 않아요.';
+        note.textContent=stops?'일정과 이미지 저장의 동선 약도는 그대로 볼 수 있어요.':'좌표를 직접 입력하면 위치를 정할 수 있어요.';
+        return;
+      }
       const domestic=country==='KR';
       const key=domestic?config.kakaoJsKey:config.googleJsKey;
       provider=key?(domestic?'kakao':'google'):'leaflet';

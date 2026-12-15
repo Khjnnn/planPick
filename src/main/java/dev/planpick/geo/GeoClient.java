@@ -1,5 +1,7 @@
 package dev.planpick.geo;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Component;
@@ -131,6 +133,7 @@ class GeoClient {
     private record Ticket(int rank, long seq) {}
 
     JsonNode get(String url, String kakaoKey) throws IOException, InterruptedException {
+        Offline.check("위치 검색");
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url))
                 .timeout(Duration.ofSeconds(6))
                 .header("User-Agent", "PlanPick/1.0 (https://github.com/Khjnnn/planPick)");

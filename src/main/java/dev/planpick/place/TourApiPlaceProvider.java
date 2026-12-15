@@ -1,5 +1,7 @@
 package dev.planpick.place;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.planpick.domain.GeoPoint;
@@ -156,6 +158,7 @@ public class TourApiPlaceProvider implements PlaceProvider {
                 .append("&MobileOS=ETC&MobileApp=PlanPick&_type=json");
         params.forEach((k, v) -> url.append('&').append(k).append('=').append(enc(v)));
         try {
+            Offline.check("TourAPI");
             HttpResponse<String> res = http.send(
                     HttpRequest.newBuilder(URI.create(url.toString())).timeout(Duration.ofSeconds(10)).GET().build(),
                     HttpResponse.BodyHandlers.ofString());

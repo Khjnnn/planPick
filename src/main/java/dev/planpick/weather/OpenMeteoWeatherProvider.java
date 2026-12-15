@@ -1,5 +1,7 @@
 package dev.planpick.weather;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.planpick.domain.GeoPoint;
@@ -62,6 +64,7 @@ public class OpenMeteoWeatherProvider implements WeatherProvider {
                 + "&timezone=" + URLEncoder.encode(zone.getId(), StandardCharsets.UTF_8)
                 + "&start_date=" + start + "&end_date=" + end;
         try {
+            Offline.check("Open-Meteo 날씨");
             HttpResponse<String> res = http.send(HttpRequest.newBuilder(URI.create(url))
                     .timeout(Duration.ofSeconds(8)).GET().build(), HttpResponse.BodyHandlers.ofString());
             if (res.statusCode() != 200) {

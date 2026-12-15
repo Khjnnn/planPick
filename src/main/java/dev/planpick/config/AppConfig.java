@@ -48,7 +48,7 @@ public class AppConfig {
 
     @Bean
     public PlaceProvider placeProvider(PlanPickProperties props, ObjectMapper mapper) {
-        if ("tourapi".equalsIgnoreCase(props.places().source()) && !props.tourApi().serviceKey().isBlank()) {
+        if (!Offline.on() && "tourapi".equalsIgnoreCase(props.places().source()) && !props.tourApi().serviceKey().isBlank()) {
             return new TourApiPlaceProvider(mapper, props.tourApi().baseUrl(), props.tourApi().serviceKey());
         }
         return new SamplePlaceProvider(mapper);
@@ -56,7 +56,7 @@ public class AppConfig {
 
     @Bean
     public WeatherProvider weatherProvider(PlanPickProperties props, ObjectMapper mapper) {
-        if (!props.weather().enabled()) {
+        if (!props.weather().enabled() || Offline.on()) {
             return (point, from, to) -> List.of();
         }
         return new OpenMeteoWeatherProvider(mapper, props.weather().baseUrl());

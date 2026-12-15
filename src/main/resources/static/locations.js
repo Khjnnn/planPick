@@ -111,9 +111,14 @@ function localNow(zone) {
   const t=Object.fromEntries(parts.map(p=>[p.type,p.value]));
   return `${t.year}-${t.month}-${t.day}T${t.hour}:${t.minute}`;
 }
-let mapConfigRequest;
+let mapConfigRequest, mapsOffline=false;
 function getMapConfig(){
-  if(!mapConfigRequest) mapConfigRequest=api('/maps/config').catch(error=>{
+  if(!mapConfigRequest) mapConfigRequest=api('/maps/config').then(c=>{
+    // 오프라인 실행이면 지도 SDK·타일·주소 검색 스크립트를 하나도 요청하지 않는다.
+    mapsOffline=!!c.offline;
+    if(mapsOffline) $('postcode').hidden=true;
+    return c;
+  }).catch(error=>{
     mapConfigRequest=null;
     throw error;
   });
@@ -123,6 +128,10 @@ async function showMapSettings(){
   const box=$('providerStatus');
   try{
     const c=await getMapConfig();
+    if(c.offline) {
+      box.textContent='오프라인 모드 · 지도, 위치 검색, 날씨, 링크 읽기를 쓰지 않아요.\n위치는 좌표를 직접 입력하고, SNS 내용은 붙여넣어 주세요.';
+      return;
+    }
     const domestic=[c.kakaoJsKey?'카카오맵':'OpenStreetMap',c.kakaoSearch?'카카오 로컬':'공개 검색'];
     const world=[c.googleJsKey?'Google 지도':'OpenStreetMap',c.googleSearch?'Google Places':'공개 검색'];
     box.textContent='국내 · '+domestic.join(' / ')+'\n해외 · '+world.join(' / ');
@@ -220,7 +229,7 @@ function selectCity(place) {
   $('zoneField').hidden=!!destination.timezone;
   $('timezone').required=!destination.timezone;
   $('localZone').textContent=`${countryName.of(place.countryCode)} · ${place.name} · ${destination.timezone||'시간대를 선택해 주세요.'}`;
-  $('postcode').hidden=!domestic;
+  $('postcode').hidden=!domestic||mapsOffline;
   $('googleHotel').hidden=domestic;
   if(changed) {
     $('arrivalStation').value=$('departureStation').value='';
@@ -308,6 +317,7 @@ function loadPostcode() {
   });
 }
 async function openPostcode() {
+  if(mapsOffline) return;
   const dialog=$('addressDialog'), frame=$('addressFrame');
   dialog.showModal();
   frame.textContent='카카오 주소 검색을 불러오고 있어요.';

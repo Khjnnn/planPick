@@ -1,5 +1,7 @@
 package dev.planpick.sns;
 
+import dev.planpick.config.Offline;
+
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
@@ -51,6 +53,10 @@ public class UrlGuard {
         String h = host.toLowerCase(Locale.ROOT);
         if (h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) {
             throw new BlockedUrlException("내부 주소는 열 수 없습니다.");
+        }
+        if (Offline.on()) {
+            // DNS 조회도 외부 접속 시도라서 오프라인에서는 하지 않는다.
+            throw new BlockedUrlException("오프라인 모드라 주소를 확인하지 않았어요.");
         }
         InetAddress[] addresses;
         try {

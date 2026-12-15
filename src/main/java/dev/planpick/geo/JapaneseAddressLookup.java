@@ -1,5 +1,7 @@
 package dev.planpick.geo;
 
+import dev.planpick.config.Offline;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import dev.planpick.geo.GeoSearchService.Location;
 import org.springframework.stereotype.Component;
@@ -152,6 +154,7 @@ public class JapaneseAddressLookup {
     }
 
     String readRange(String url, long start, int length) throws IOException, InterruptedException {
+        Offline.check("일본 주소 사전");
         var request = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6))
                 .header("User-Agent", "PlanPick/1.0 (https://github.com/Khjnnn/planPick)")
                 .header("Range", "bytes=" + start + "-" + (start + length - 1)).build();

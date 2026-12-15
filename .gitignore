@@ -19,3 +19,5 @@ Thumbs.db
 
 # 로컬 여행 저장 폴더(개인 일정 정보)
 /data/
+
+__pycache__/
