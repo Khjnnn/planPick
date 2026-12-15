@@ -60,7 +60,8 @@ public final class CandidateLookups {
         String country = s.destination.countryCode();
         GeoPoint lodging = s.lodging;
         try {
-            workers.execute(() -> lookup(s, batch, city, country, lodging));
+            // 사용자가 직접 누른 지도 검색이 이 자동 검색 뒤에 오래 밀리지 않게 한다(A05).
+            workers.execute(() -> dev.planpick.geo.GeoPriority.background(() -> lookup(s, batch, city, country, lodging)));
         } catch (RejectedExecutionException e) {
             batch.forEach(t -> finish(s, t, "UNAVAILABLE", List.of()));
         }
