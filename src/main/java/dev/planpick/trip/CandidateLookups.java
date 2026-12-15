@@ -35,6 +35,13 @@ public final class CandidateLookups {
         workers.shutdownNow();
     }
 
+    private volatile java.util.function.Consumer<TripSession> onUpdate = s -> { };
+
+    /** 검색 결과가 바뀌면 호출한다(여행 잠금 안에서). 재시작해도 결과가 남도록 저장에 쓴다. */
+    void onUpdate(java.util.function.Consumer<TripSession> listener) {
+        this.onUpdate = listener == null ? s -> { } : listener;
+    }
+
     private record Task(Candidate candidate, Views.Lookup pending) {}
 
     /** 호출자는 해당 여행의 잠금을 보유해야 한다. */
@@ -88,7 +95,14 @@ public final class CandidateLookups {
         synchronized (s) {
             // 사용자가 이미 위치를 골랐거나 재검색을 시작했으면 뒤늦은 결과는 버린다.
             String id = task.candidate().id();
-            if (s.locations.get(id) == task.pending()) s.locations.put(id, new Views.Lookup(status, matches));
+            if (s.locations.get(id) == task.pending()) {
+                s.locations.put(id, new Views.Lookup(status, matches));
+                try {
+                    onUpdate.accept(s);
+                } catch (RuntimeException ignored) {
+                    // 저장 실패는 여행 화면의 저장 상태로 알린다. 검색 결과는 메모리에 남는다.
+                }
+            }
         }
     }
 }

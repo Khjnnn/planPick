@@ -28,8 +28,12 @@ public final class Views {
                            List<Suggestion> suggestions, String confirmedAt, Destination destination, boolean hasCatalog,
                            Map<String, Lookup> locations, ManualDraft manual, List<Window> windows,
                            // 꼭 갈 곳의 우선순위(후보 id, 먼저 넣을 곳부터). 시간이 부족하면 앞쪽 장소를 먼저 넣는다.
-                           List<String> selectionOrder) {
+                           List<String> selectionOrder,
+                           // 저장 상태: SAVED(디스크 기록), MEMORY(저장 폴더 꺼짐), FAILED(마지막 변경을 기록하지 못함)
+                           Storage storage) {
     }
+
+    public record Storage(String state, String message) {}
 
     public record Lookup(String status, List<GeoSearchService.Location> matches) {}
 

@@ -20,5 +20,5 @@ const setup=async(browser,width,queries=()=>results)=>{
  await p.goto(base);await ready();await click('#shortcuts button:text("부산")');
  return {p,width,ready,click,fill,data,msgs};
 };
-const go=async(f)=>{const b=await chromium.launch({channel:'chrome',headless:true});try{await Promise.all([1366,390].map(async w=>{try{await f(b,w)}catch(e){console.error(w,e.message.slice(-500));process.exitCode=1}}))}finally{await b.close()}};
+const go=async(f)=>{const b=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH,headless:true}:{channel:'chrome',headless:true});try{await Promise.all([1366,390].map(async w=>{try{await f(b,w)}catch(e){console.error(w,e.message.slice(-500));process.exitCode=1}}))}finally{await b.close()}};
 module.exports={go,setup,base,results};

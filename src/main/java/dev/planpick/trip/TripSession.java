@@ -66,6 +66,10 @@ public class TripSession {
     final Map<Integer, Set<String>> finished = new HashMap<>();
 
     final Map<Integer, Set<String>> skipped = new HashMap<>();
+    /** 이 여행을 만든 저장 요청(없으면 null). */
+    TripSnapshot.CreateRequest createRequest;
+    /** 마지막 저장이 실패했으면 그 안내. 화면에 저장 안 됨을 알리고 다시 저장하거나 백업 받게 한다. */
+    String saveError;
     /** 마지막으로 디스크에 쓴 시각. 목록 정렬에 쓴다. */
     java.time.Instant updatedAt = java.time.Instant.now();
 
@@ -109,7 +113,7 @@ public class TripSession {
                 List.copyOf(sources), List.copyOf(bookings), lodging, lodgingName, new java.util.TreeMap<>(weather), lastRun, status,
                 confirmedRun, confirmedAt, new LinkedHashMap<>(factChecks), copy(finished), copy(skipped),
                 places.ownPlaces().stream().sorted(java.util.Comparator.comparing(dev.planpick.domain.Place::id)).toList(),
-                TripBase.of(baseKind, finish, finishName), storedSelectionOrder());
+                TripBase.of(baseKind, finish, finishName), storedSelectionOrder(), createRequest);
     }
 
     /** 선택이 풀린 후보는 빼고, 다른 경로로 새로 선택된 후보는 뒤에 붙인다. */
@@ -151,6 +155,10 @@ public class TripSession {
             s.finishName = snap.base().finishName();
         }
         if (snap.selectionOrder() != null) s.selectionOrder.addAll(snap.selectionOrder());
+        s.createRequest = snap.createRequest();
+        // 저장 당시 진행 중이던 위치 검색은 다시 시작될 때까지 끝나지 않는다. 끝없는 대기 대신 재시도 상태로 둔다.
+        s.locations.replaceAll((key, lookup) -> lookup != null && "SEARCHING".equals(lookup.status())
+                ? new Views.Lookup("INTERRUPTED", List.of()) : lookup);
         s.weather = snap.weather() == null ? Map.of() : Map.copyOf(snap.weather());
         s.lastRun = snap.lastRun();
         s.status = snap.status() == null ? Status.DRAFT : snap.status();

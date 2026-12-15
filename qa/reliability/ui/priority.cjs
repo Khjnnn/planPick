@@ -74,4 +74,4 @@ async function priority(b,width) {
  assert.deepEqual((await get()).selectionOrder,r);assert.deepEqual(errors,[]);
  console.log(width,'PASS up, reload, down, plan, cancel, accept',count,msgs.length);
 }
-(async()=>{let b=await chromium.launch({channel:'chrome',headless:true});try{await Promise.all([1366,390].map(w=>priority(b,w)))}finally{await b.close()}})()
+(async()=>{let b=await chromium.launch(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH,headless:true}:{channel:'chrome',headless:true});try{await Promise.all([1366,390].map(w=>priority(b,w)))}finally{await b.close()}})()

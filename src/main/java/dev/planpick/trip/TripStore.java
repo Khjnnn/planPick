@@ -48,17 +48,26 @@ public class TripStore {
         return id != null && ID.matcher(id).matches();
     }
 
-    /** 내용이 바뀐 경우에만 쓴다. 쓰기 실패는 기록만 하고 화면 작업은 계속한다. */
+    /** 한 번 저장한 결과. 화면은 FAILED 를 저장 성공처럼 보여 주면 안 된다. */
+    public enum SaveResult { WRITTEN, UNCHANGED, FAILED }
+
+    /** 내용이 바뀐 경우에만 쓴다. 실패하면 마지막 정상 파일을 그대로 두고 FAILED 를 돌려준다. */
     public synchronized boolean save(TripSnapshot snapshot) {
-        if (!validId(snapshot.id())) return false;
+        return store(snapshot) == SaveResult.WRITTEN;
+    }
+
+    public synchronized SaveResult store(TripSnapshot snapshot) {
+        if (!validId(snapshot.id())) return SaveResult.FAILED;
+        Path temp = null;
         try {
             String body = mapper.writerWithDefaultPrettyPrinter()
                     .writeValueAsString(snapshot.withoutSavedAt());
-            if (body.equals(lastWritten.get(snapshot.id()))) return false;
+            if (body.equals(lastWritten.get(snapshot.id()))) return SaveResult.UNCHANGED;
             Files.createDirectories(dir);
             Path target = file(snapshot.id());
+            // 이전 내용을 백업하지 못하면 덮어쓰지 않는다. 마지막 정상 파일이 그대로 남는다.
             if (Files.exists(target)) backup(target, snapshot.id());
-            Path temp = Files.createTempFile(dir, snapshot.id(), ".tmp");
+            temp = Files.createTempFile(dir, snapshot.id(), ".tmp");
             restrict(temp);
             Files.writeString(temp, mapper.writerWithDefaultPrettyPrinter().writeValueAsString(snapshot));
             try {
@@ -66,11 +75,20 @@ public class TripStore {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            temp = null;
             lastWritten.put(snapshot.id(), body);
-            return true;
+            return SaveResult.WRITTEN;
         } catch (IOException | RuntimeException e) {
-            log.warn("여행 {} 저장 실패: {}", snapshot.id(), e.toString());
-            return false;
+            log.warn("여행 {} 저장 실패: {}", snapshot.id(), e.getClass().getSimpleName());
+            return SaveResult.FAILED;
+        } finally {
+            if (temp != null) {
+                try {
+                    Files.deleteIfExists(temp);
+                } catch (IOException ignored) {
+                    // 남은 임시 파일은 다음 저장과 무관하다. 여행 파일은 그대로다.
+                }
+            }
         }
     }
 

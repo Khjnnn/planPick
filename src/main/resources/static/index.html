@@ -38,6 +38,9 @@
 <main class="wrap" id="main">
   <noscript>이 페이지를 사용하려면 자바스크립트를 켜 주세요.</noscript>
   <div id="error" role="alert" hidden></div>
+  <div id="saveState" class="notice bad" role="alert" hidden><p id="saveStateText"></p>
+    <button type="button" class="outline" id="retrySave">다시 저장</button>
+    <a class="plain" id="saveBackup" download>백업 파일 받기</a></div>
   <section id="booking" aria-labelledby="bookingTitle">
     <details id="myTrips" class="panel myTrips" hidden>
       <summary>내 여행 <b id="tripCount"></b></summary>

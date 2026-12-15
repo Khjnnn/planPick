@@ -38,6 +38,19 @@ public record BookedTrip(@NotBlank @Size(max = 100) String city, @NotNull LocalD
         endName = endName == null || endName.isBlank() ? null : endName.strip();
     }
 
+    /** 저장 요청 id 를 뺀 입력 지문. 같은 요청 id 로 다른 내용을 보내면 조용히 무시하지 않고 구분한다. */
+    String fingerprint() {
+        String text = toString();
+        if (requestId != null) text = text.replace("requestId=" + requestId, "requestId=");
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash, 0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            return Integer.toHexString(text.hashCode());
+        }
+    }
+
     boolean sameDay() {
         return arrival.toLocalDate().equals(departure.toLocalDate());
     }

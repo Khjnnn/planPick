@@ -30,8 +30,14 @@ public record TripSnapshot(int version, String id, Instant savedAt, TripRequest 
                                    com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) TripBase base,
                            // 꼭 갈 곳을 고른 순서(우선순위). 후보 목록 순서와 같으면 남기지 않아 예전 파일과 같은 모양을 유지한다.
                            @com.fasterxml.jackson.annotation.JsonInclude(
-                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> selectionOrder) {
+                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) List<String> selectionOrder,
+                           // 이 여행을 만든 저장 요청. 응답이 끊겨 같은 요청을 다시 보내도 재시작 뒤까지 여행을 한 번만 만든다.
+                           @com.fasterxml.jackson.annotation.JsonInclude(
+                                   com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) CreateRequest createRequest) {
     public static final int CURRENT = 1;
+
+    /** 새 여행 저장 요청 id, 입력 지문, 받은 시각. */
+    public record CreateRequest(String id, String fingerprint, Instant at) {}
 
     /** 목록 화면용 요약. */
     public record Summary(String id, String city, String countryCode, LocalDate startDate, LocalDate endDate,
@@ -45,12 +51,12 @@ public record TripSnapshot(int version, String id, Instant savedAt, TripRequest 
     TripSnapshot withoutSavedAt() {
         return new TripSnapshot(version, id, null, request, destination, revision, scenario, candidates, locations,
                 manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
-                factChecks, finished, skipped, ownPlaces, base, selectionOrder);
+                factChecks, finished, skipped, ownPlaces, base, selectionOrder, createRequest);
     }
 
     TripSnapshot withId(String newId, Instant at) {
         return new TripSnapshot(version, newId, at, request, destination, revision, scenario, candidates, locations,
                 manual, sources, bookings, lodging, lodgingName, weather, lastRun, status, confirmedRun, confirmedAt,
-                factChecks, finished, skipped, ownPlaces, base, selectionOrder);
+                factChecks, finished, skipped, ownPlaces, base, selectionOrder, createRequest);
     }
 }

@@ -131,9 +131,15 @@ public class TripController {
     }
 
     @PostMapping(value = "/trips/import", consumes = MediaType.APPLICATION_JSON_VALUE)
-    public Views.TripView restore(@RequestBody String json) {
-        if (json == null || json.length() > 5_000_000) throw new IllegalArgumentException("백업 파일이 너무 커요.");
+    public Views.TripView restore(@RequestBody(required = false) String json) {
+        if (json != null && json.length() > 5_000_000) throw new IllegalArgumentException("백업 파일이 너무 커요.");
         return trips.importTrip(json);
+    }
+
+    /** 저장 폴더에 쓰지 못한 변경을 다시 저장한다. */
+    @PostMapping("/trips/{id}/save")
+    public Views.TripView save(@PathVariable String id) {
+        return trips.retrySave(id);
     }
 
     @PutMapping("/trips/{id}/scenario")

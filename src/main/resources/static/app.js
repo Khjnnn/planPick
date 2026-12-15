@@ -63,10 +63,33 @@ async function api(path, method='GET', body) {
   if (!res.ok || !data) {
     const error=new Error(data?.error || '요청을 처리하지 못했어요. 다시 시도해 주세요.');
     error.status=res.status;
+    error.data=data;
+    // 변경은 처리했지만 저장 폴더에 쓰지 못했다. 서버 메모리의 여행으로 화면을 맞추고 다시 저장·백업을 안내한다.
+    if(data?.code==='SAVE_FAILED' && data.trip?.id) { unsavedTrip=data.trip; showStorage(data.trip); }
     throw error;
   }
+  if(data && typeof data==='object' && data.storage && data.id) showStorage(data);
   return data;
 }
+// 마지막 변경을 저장 폴더에 쓰지 못한 여행. 다시 저장에 성공할 때까지 안내를 남긴다.
+let unsavedTrip=null;
+function showStorage(view) {
+  const failed=view.storage?.state==='FAILED';
+  if(!failed && unsavedTrip && unsavedTrip.id!==view.id) return;
+  $('saveState').hidden=!failed;
+  if(!failed) { unsavedTrip=null; return; }
+  $('saveStateText').textContent=view.storage.message;
+  $('saveBackup').href='/api/trips/'+encodeURIComponent(view.id)+'/backup.json';
+  $('retrySave').dataset.trip=view.id;
+}
+$('retrySave').onclick=()=>run('다시 저장하고 있어요',async()=>{
+  const saved=await api('/trips/'+encodeURIComponent($('retrySave').dataset.trip)+'/save','POST');
+  unsavedTrip=null;
+  if(!trip || trip.id!==saved.id) return;
+  trip=saved;
+  if(!$('itinerary').hidden && trip.plan) await showPlan();
+  else if(!$('places').hidden) await showPlaces();
+});
 function message(text, id='error') {
   $(id).textContent=text;
   $(id).hidden=!text;
@@ -111,11 +134,13 @@ function pendingCreate(value) {
     return JSON.parse(sessionStorage.getItem('planpick.pending')||'null');
   } catch { return null; }
 }
-function pendingRequest(body) {
+// 응답을 못 받은 저장 요청이 있으면 입력을 고쳤어도 같은 요청 id 를 쓴다. 서버가 이미 만든 여행이 있으면
+// 내용이 같을 때는 그 여행을 돌려주고, 다를 때는 기존 여행을 고칠지 새로 만들지 묻는다.
+function pendingRequest(body, fresh=false) {
   const {requestId,...rest}=body;
   const key=JSON.stringify(rest);
-  const saved=pendingCreate();
-  if(saved&&saved.key===key) return saved.id;
+  const saved=fresh?null:pendingCreate();
+  if(saved) { if(saved.key!==key) pendingCreate({id:saved.id,key}); return saved.id; }
   const id=(crypto.randomUUID?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2));
   pendingCreate({id,key});
   return id;
@@ -391,7 +416,18 @@ $('reservations').onsubmit=e=>{
   run('교통편과 날씨를 확인하고 있어요',async()=>{
     try {
       trip=await api(editing?url('/reservations'):'/trips/booked',editing?'PUT':'POST',body);
-    } catch(err){message(err.message,'formError');return;}
+    } catch(err){
+      if(err.data?.code==='REQUEST_CHANGED'){
+        const {requestId,...input}=body;
+        try {
+          if(confirm('응답을 받기 전에 이 저장 요청으로 여행이 이미 만들어졌어요. 그 여행에 지금 입력한 교통편·숙소를 반영할까요?\n취소를 누르면 새 여행을 따로 만들어요.')){
+            trip=await api('/trips/'+encodeURIComponent(err.data.existingId)+'/reservations','PUT',input);
+          } else {
+            trip=await api('/trips/booked','POST',{...input,requestId:pendingRequest(input,true)});
+          }
+        } catch(again){message(again.message,'formError');return;}
+      } else {message(err.message,'formError');return;}
+    }
     if(!editing) pendingCreate(null);
     remember(trip.id);
     $('query').value='';

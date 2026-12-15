@@ -37,6 +37,18 @@ public class ApiErrors {
         return body(HttpStatus.BAD_GATEWAY, e.getMessage());
     }
 
+    @ExceptionHandler(TripService.StorageException.class)
+    public ResponseEntity<Map<String, String>> storage(RuntimeException e) {
+        return body(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /** 같은 저장 요청 id 로 다른 입력이 왔다. 화면이 기존 여행 수정과 새 여행 중에서 고르게 한다. */
+    @ExceptionHandler(TripService.RequestChangedException.class)
+    public ResponseEntity<Map<String, String>> requestChanged(TripService.RequestChangedException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage(),
+                "code", "REQUEST_CHANGED", "existingId", e.existingId()));
+    }
+
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> conflict(RuntimeException e) {
         return body(HttpStatus.CONFLICT, e.getMessage());
