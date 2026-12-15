@@ -49,7 +49,7 @@ async function api(path, method='GET', body) {
   const limit=Number(window.__apiTimeoutMs)||(slow?300000:60000);
   const timer=setTimeout(()=>control.abort(), limit);
   init.signal=control.signal;
-  const stalled='응답이 너무 오래 걸려 기다리기를 멈췄어요. 잠시 뒤 새로고침해서 결과를 확인해 주세요.';
+  const stalled='응답이 너무 오래 걸려 기다리기를 멈췄어요. 입력한 내용은 그대로 있어요. 잠시 뒤 다시 시도해 주세요.';
   let res, data=null;
   try {
     res=await fetch('/api'+path,init);
