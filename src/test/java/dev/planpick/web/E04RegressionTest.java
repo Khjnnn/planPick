@@ -36,6 +36,12 @@ class E04RegressionTest {
         System.setProperty("planpick.offline", "true");
     }
 
+    /** 오프라인 표시는 JVM 전역 값이라, 이 클래스가 끝나면 지워 뒤에 도는 단위 시험(모의 전송 주입)에 새지 않게 한다. */
+    @org.junit.jupiter.api.AfterAll
+    static void leaveOfflineMode() {
+        System.clearProperty("planpick.offline");
+    }
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
 
@@ -126,7 +132,7 @@ class E04RegressionTest {
 
     /**
      * 예약 저장(여행 기간 변경)과 일정 생성을 동시에 보내도 옛 예약으로 만든 일정이 새 예약 위에 남지 않는다.
-     * 두 요청은 각각 성공하거나 "처리 중 바뀌었어요"(409)로 끝나고, 500은 없다.
+     * 두 요청은 각각 성공하거나 "처리 중 바뀌었어요"(409)로 끝나고, 500은 없다. 저장이 409면 이전 예약이 그대로 남는다.
      */
     @Test
     void savingReservationsWhileGeneratingNeverLeavesAStalePlan() throws Exception {
@@ -135,6 +141,7 @@ class E04RegressionTest {
         read(post(trip + "/places/seoul-namsan"));
         ExecutorService pool = Executors.newFixedThreadPool(2);
         List<Integer> statuses = new ArrayList<>();
+        String saved = "2027-01-06T20:00";
         try {
             for (int i = 0; i < 24; i++) {
                 String departure = i % 2 == 0 ? "2027-01-05T20:00" : "2027-01-06T20:00";
@@ -144,14 +151,17 @@ class E04RegressionTest {
                     return status(json(put(trip + "/reservations"), booking().put("departure", departure))); });
                 go.countDown();
                 statuses.add(plan.get());
-                statuses.add(save.get());
+                int saveStatus = save.get();
+                statuses.add(saveStatus);
+                // 생성이 먼저 끝나면 저장이 409(새로고침 안내)로 거절될 수 있다. 그때는 이전 예약이 그대로여야 한다.
+                if (saveStatus == 200) saved = departure;
                 JsonNode view = read(get(trip));
-                assertThat(view.at("/constraints/departure").asText()).startsWith(departure);
+                assertThat(view.at("/constraints/departure").asText()).as("회차 " + i + " 저장 " + saveStatus).startsWith(saved);
                 JsonNode p = view.path("plan");
                 if (!p.isNull() && !p.isMissingNode()) {
                     // 남아 있는 일정은 지금 예약의 날짜 수와 마지막 날짜를 따라야 한다.
                     assertThat(p.path("days").size()).as("회차 " + i).isEqualTo(view.path("windows").size());
-                    assertThat(p.at("/days/" + (p.path("days").size() - 1) + "/date").asText()).isEqualTo(departure.substring(0, 10));
+                    assertThat(p.at("/days/" + (p.path("days").size() - 1) + "/date").asText()).isEqualTo(saved.substring(0, 10));
                 }
             }
         } finally {
@@ -159,5 +169,8 @@ class E04RegressionTest {
         }
         assertThat(statuses).allMatch(s -> s == 200 || s == 409);
         assertThat(statuses).contains(200);
+        // 마지막으로 한 번 더 저장하면(겹치는 생성 없이) 반드시 반영된다.
+        read(json(put(trip + "/reservations"), booking().put("departure", "2027-01-05T20:00")));
+        assertThat(read(get(trip)).at("/constraints/departure").asText()).startsWith("2027-01-05T20:00");
     }
 }

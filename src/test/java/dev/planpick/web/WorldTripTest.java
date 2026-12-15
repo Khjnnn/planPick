@@ -33,6 +33,12 @@ class WorldTripTest {
         System.setProperty("planpick.offline", "true");
     }
 
+    /** 오프라인 표시는 JVM 전역 값이라, 이 클래스가 끝나면 지워 뒤에 도는 단위 시험(모의 전송 주입)에 새지 않게 한다. */
+    @org.junit.jupiter.api.AfterAll
+    static void leaveOfflineMode() {
+        System.clearProperty("planpick.offline");
+    }
+
     @org.springframework.test.context.bean.override.mockito.MockitoBean dev.planpick.geo.CandidateLocator locator;
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
