@@ -48,9 +48,21 @@ npm install --prefix build/qa-deps --no-save --package-lock=false playwright
 ```
 
 ```sh
-python -X utf8 qa/reliability/run_local.py priority ui-repro coords branch sort station stale
+python -X utf8 qa/reliability/run_local.py --all          # 판정형 시험 전부
+python -X utf8 qa/reliability/run_local.py priority flow  # 일부만
 ```
 
-화면 너비 1366px, 390px에서 예시 여행과 모의 지도 응답을 사용한다. priority는 요청 수와 순서를 단언한다. 나머지 조작 도구의 출력과 캡처는 실제 관찰 자료이므로 종료 코드 하나로 합격 판정을 내리지 않는다. 캡처는 `build/qa-reliability/`에 저장된다. 날짜가 과거가 되면 임시 검증용 사본에서 날짜를 조정한다. 기존 저장소의 `src/test/browser/` 시험과 새 독립 시험도 수행한다.
+`run_local.py`는 `http/`, `ui/`, `src/test/browser/`의 판정형 시험을 모두 찾는다. 각 시험은 기대와 다르면 0이 아닌 코드로 끝나고, 마지막 줄에 실패한 시험 이름을 적는다.
+화면 너비는 시험마다 다르다(대부분 1366·390, viewports는 360·390·768·1366·1920). 예시 여행과 모의 지도 응답을 사용한다.
+`real-flow`는 관찰값을 `flow-results.json`에 남기는 도구라 `--all`에 넣지 않았다. 개발 전 관찰에 쓰던 출력용 재현 도구는 `ui/repro/`로 옮겼고, 같은 문제를 판정하는 시험은 [ui/repro/README.md](ui/repro/README.md)에 있다.
+결과물은 `build/qa-reliability/`에 저장된다. 날짜가 과거가 되면 임시 검증용 사본에서 날짜를 조정한다. 개발 후 결과는 [docs/RELIABILITY_IMPROVEMENTS.md](../../docs/RELIABILITY_IMPROVEMENTS.md)에 있다.
+
+### 오프라인 외부 접속 확인
+
+```sh
+python -X utf8 qa/reliability/offline/check.py --jar build/libs/planpick-0.4.1.jar
+```
+
+외부 요청을 세는 대리 서버를 두고 오프라인 실행과 대조 실행을 비교한다. 결과는 [results/E02.md](results/E02.md).
 
 기준 커밋 자체에는 이 폴더가 없다. 같은 제품 코드가 들어 있는 인계 브랜치에서 실행하거나 기준판의 별도 테스트 복제본에 이 폴더만 복사한다. 전후 제품 코드가 일치하는지는 `git diff 0f242eb HEAD -- src build.gradle settings.gradle`로 확인할 수 있다. 제출본에서는 변경 사항을 별도로 검토한다.

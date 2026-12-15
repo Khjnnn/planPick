@@ -189,6 +189,7 @@ async function flow(browser, width) {
     const restoredId = await id();
     assert(restoredId && restoredId !== tripId, '백업은 새 여행으로 열림');
     const restored = await data();
+    assert.equal(restored.status, 'CONFIRMED', '확정 상태 복원');
     assert.deepEqual(restored.candidates.map(c => c.name).sort(), t.candidates.map(c => c.name).sort(), '후보 복원');
     assert.deepEqual(restored.manual.entries.map(e => e.placeId), t.manual.entries.map(e => e.placeId), '수동 초안 복원');
     const original = await (await p.request.get(base + '/api/trips/' + tripId)).json();
