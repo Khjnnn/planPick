@@ -162,6 +162,12 @@ def main():
         r = run(Path(args.jar).resolve(), offline)
         print(json.dumps(r, ensure_ascii=False, indent=1))
         total = r["proxyAttempts"] + r["browserExternal"] + r["ytDlpRuns"]
+        err = r["browser"].get("error", "")
+        if "Cannot find module 'playwright'" in err or "Executable doesn't exist" in err:
+            # 제품 결함이 아니라 실행 환경 문제다. 통과로도 실패로도 세지 않는다.
+            print(f"ENV {mode}: Playwright 또는 Chrome을 찾지 못했어요. NODE_PATH와 CHROME_PATH를 확인해 주세요"
+                  "(qa/reliability/README.md 브라우저 절).")
+            sys.exit(2)
         if "error" in r["browser"]:
             failed = True
             print(f"FAIL {mode}: 브라우저 조작이 끝나지 않았어요")
