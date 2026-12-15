@@ -463,11 +463,13 @@ function renderMapResults(){
       <strong>${esc(point.name)}</strong>
       ${needsReview?`<span class="review">${suggested&&!saved?'자동 선택 · ':''}확인 필요</span>`:''}
       <small>${esc(point.address)}${distance} · ${esc(point.source)}</small>
-      <b>${resolving?.placeId?'이 지점으로 변경':label}</b></button>
+      <b>${label}</b></button>
       <div>${manualMode?`<button class="link mapAdjust" type="button">지도·정보</button>`:''}
+      ${resolving?`<button class="link mapReplace" type="button">‘${esc(resolving.name)}’ 위치를 여기로 바꾸기</button>`:''}
       ${point.url?link(point.url,'출처 ↗'):''}</div>`;
+    // 위쪽 검색 결과는 언제나 새 장소다. 편집 중인 후보를 바꾸는 일은 아래 '위치를 여기로 바꾸기'에서만 한다.
     const details=()=>{
-      const candidate=resolving||saved;
+      const candidate=saved;
       startManual(pointName(candidate,point),point,candidate);
       if(candidate) {
         $('refineQuery').value=q||candidate.name;
@@ -479,10 +481,16 @@ function renderMapResults(){
     };
     row.querySelector('.quickPlace').onclick=()=>{
       if(!manualMode) return details();
-      if(saved&&!resolving) return addCandidate(saved);
-      saveMapResult(point,review,items);
+      if(saved) return addCandidate(saved);
+      saveMapResult(point,review,items,true);
     };
     if(manualMode) row.querySelector('.mapAdjust').onclick=details;
+    const replace=row.querySelector('.mapReplace');
+    if(replace) replace.onclick=()=>{
+      const c=resolving;
+      if(c.placeId&&!confirm(`‘${c.name}’의 위치를 ‘${point.name}’(으)로 바꿀까요? 새 장소를 넣으려면 취소하고 위쪽 버튼을 누르세요.`)) return;
+      saveMapResult(point,review,items);
+    };
     box.append(row);
   });
   box.scrollTop=top;
@@ -514,8 +522,8 @@ function sameNameCandidate(p){
   const open=trip.candidates.filter(c=>!c.placeId&&c.sources?.length&&compact(c.name)===name);
   return open.length===1?open[0]:null;
 }
-function saveMapResult(p,needsReview,choices=[]){
-  const c=resolving||sameNameCandidate(p), form=!!resolving;
+function saveMapResult(p,needsReview,choices=[],asNew=false){
+  const c=asNew?sameNameCandidate(p):resolving||sameNameCandidate(p), form=!asNew&&!!resolving;
   const type=form?val('category'):Object.hasOwn(category,c?.category)?c.category:guessCategory(p);
   savePin({name:pointName(c,p),category:type,lat:p.lat,lon:p.lon,
     address:(p.source==='Wikipedia'?'':locationAddress(c,p)).slice(0,300),

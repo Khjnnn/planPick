@@ -631,7 +631,7 @@ $('places').onclick=e=>{
   if(resolve) return locateCandidate(trip.candidates.find(c=>c.id===resolve),button.dataset.branch);
   if(pick){
     const result=results.find(p=>p.id===pick);
-    if(resolving && result) return saveMapResult(result,false);
+    // 위쪽 검색 결과의 '넣기'는 위치 편집이 열려 있어도 새 장소를 넣는다.
     if(manualMode && result) return run('일정에 넣고 있어요',()=>putOnDay(result));
     const c=selected().find(c=>c.placeId===pick);
     changeChoice(()=>c?choose(c.id,false):api(url('/places/'+encodeURIComponent(pick)),'POST'));
