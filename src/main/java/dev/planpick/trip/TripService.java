@@ -13,6 +13,7 @@ import dev.planpick.booking.BookingExtraction;
 import dev.planpick.booking.BookingMapper;
 import dev.planpick.booking.BookingReader;
 import dev.planpick.domain.GeoPoint;
+import dev.planpick.domain.OpeningHours;
 import dev.planpick.domain.Place;
 import dev.planpick.domain.TripRequest;
 import dev.planpick.domain.WeatherDay;
@@ -1166,9 +1167,18 @@ public class TripService {
                 }
             }
             if (remaining.isEmpty()) {
+                // 방문지를 다 마쳐도 숙소나 귀가 지점에 닿기 전까지는 끝난 것이 아니다. 복귀 구간과 도착 예상을 보여 준다.
+                PlanningContext endCtx = context(s);
+                LocalTime from0 = endCtx.windowStart(date);
+                LocalDateTime leaveAt = date.atTime(from0 != null && t.isBefore(from0) && day.stops().isEmpty() ? from0 : t);
+                Views.ReturnView back = here == null ? null
+                        : returnTrip(s, endCtx, date, scenarioFor(s, date), label, here, leaveAt);
+                String tip = day.stops().isEmpty() ? "이날은 예정된 방문지가 없어요."
+                        : back == null ? "남은 방문지는 없어요. 돌아갈 곳이 정해지지 않아 귀가 시간을 계산하지 못했어요."
+                        : "남은 방문지는 없고 귀가가 남았어요. " + back.message();
                 return new Views.NextStopView(dayNo, day.date(), t.toString(), label,
-                        here == null ? null : here.lat(), here == null ? null : here.lon(), null, null, null, 0,
-                        List.of(), day.stops().isEmpty() ? "이날은 예정된 방문지가 없어요." : "오늘 일정을 모두 마쳤어요.", true);
+                        here == null ? null : here.lat(), here == null ? null : here.lon(), null,
+                        back == null ? null : back.leg(), back == null ? null : back.eta(), 0, List.of(), tip, true, back);
             }
 
             MoveScenario scenario = scenarioFor(s, date);
@@ -1178,6 +1188,7 @@ public class TripService {
             LocalTime earliest = ctx.windowStart(date);
             LocalDateTime clock = date.atTime(t.isBefore(earliest) ? earliest : t);
             Views.LegView firstLeg = null;
+            OpeningHours.Visit firstVisit = null;
             String firstEta = null;
             int delay = 0;
             LocalDateTime dayEnd = date.atTime(ctx.windowEnd(date));
@@ -1193,24 +1204,23 @@ public class TripService {
                     }
                 }
                 LocalDateTime arrive = clock.plusMinutes(travel);
-                LocalDateTime start = arrive;
-                boolean hasHours = p != null && p.hasOpeningHours() && !p.opens().equals(p.closes());
-                boolean overnight = hasHours && p.opens().isAfter(p.closes());
-                boolean earlyVisit = overnight && !start.plusMinutes(st.durationMinutes()).isAfter(date.atTime(p.closes()));
-                if (hasHours && !earlyVisit && start.isBefore(date.atTime(p.opens()))) {
-                    start = date.atTime(p.opens());
-                }
-                LocalDateTime end = start.plusMinutes(st.durationMinutes());
+                // 계획·직접 편집과 같은 규칙(휴무, 여는 시각, 브레이크타임, 라스트오더, 마감, 자정 넘김)으로 다시 계산한다.
+                OpeningHours.Visit visit = OpeningHours.visit(p, date, arrive, st.durationMinutes());
+                LocalDateTime start = visit.start();
+                LocalDateTime end = visit.end();
                 GeoPoint home = ctx.constraints().returnPoint(date);
                 int back = home == null ? 0 : estimator.estimate(st.placeId(), to, ctx.constraints().returnId(date),
                         home, scenario).recommended().minutes();
                 String status = "OK";
-                if (end.plusMinutes(back).isAfter(dayEnd)) {
+                if (!visit.ok() && !"BREAK".equals(visit.kind())) {
+                    status = visit.message();
+                } else if (end.plusMinutes(back).isAfter(dayEnd)) {
                     status = s.hasLodgingBase() && !ctx.constraints().endsElsewhere(date)
                             ? "오늘 숙소 복귀 시간 초과" : "오늘 " + ctx.constraints().returnName(date) + " 도착 시간 초과";
-                } else if (hasHours && !overnight && end.isAfter(date.atTime(p.closes()))) {
-                    status = start.isBefore(date.atTime(p.closes())) ? "마감 전에 다 못 봐요" : "도착하면 문을 닫아요";
+                } else if (!visit.ok()) {
+                    status = visit.message();
                 }
+                if (firstVisit == null) firstVisit = visit;
                 if (firstEta == null) {
                     firstEta = localLabel(date, arrive);
                     delay = (int) java.time.Duration.between(date.atTime(LocalTime.parse(st.start())), start).toMinutes();
@@ -1220,10 +1230,86 @@ public class TripService {
                 from = to;
                 clock = end;
             }
+            Views.ReturnView back = returnTrip(s, ctx, date, scenario, remaining.get(remaining.size() - 1).name(), from, clock);
+            String tip = firstVisit != null && !firstVisit.ok() ? visitTip(remaining.get(0).name(), firstVisit)
+                    : tip(delay, retimed, remaining);
+            if (back != null && back.late() && firstVisit != null && firstVisit.ok()) {
+                tip = tip + " " + back.message();
+            }
             return new Views.NextStopView(dayNo, day.date(), t.toString(), label, here == null ? null : here.lat(),
                     here == null ? null : here.lon(), remaining.get(0), firstLeg, firstEta, delay, retimed,
-                    tip(delay, retimed, remaining), false);
+                    tip, false, back);
         }
+    }
+
+    /** 마지막 장소에서 숙소나 귀가 지점까지 가는 구간. 출발 교통편이 있는 날이면 준비 여유와 지연을 함께 계산한다. */
+    private Views.ReturnView returnTrip(TripSession s, PlanningContext ctx, LocalDate date, MoveScenario scenario,
+                                        String fromName, GeoPoint from, LocalDateTime leaveAt) {
+        TravelConstraints c = ctx.constraints();
+        GeoPoint home = c.returnPoint(date);
+        if (home == null || from == null) return null;
+        String name = c.returnName(date);
+        LegEstimate leg = estimator.estimate("here", from, c.returnId(date), home, scenario);
+        LocalDateTime eta = leaveAt.plusMinutes(leg.recommended().minutes());
+        Views.LegView legView = legView(s, fromName, from, name, home, leg);
+        LocalDateTime departure = c.departure();
+        boolean leavesToday = departure != null && date.equals(departure.toLocalDate());
+        if (leavesToday) {
+            int buffer = c.departureMode().departureBuffer();
+            LocalDateTime deadline = departure.minusMinutes(buffer);
+            int late = (int) java.time.Duration.between(deadline, eta).toMinutes();
+            String mode = c.departureMode().label();
+            String when = spoken(date, eta);
+            String message;
+            if (eta.isAfter(departure)) {
+                message = name + " 도착 예상은 " + when + "이고 " + mode + " 출발 시각은 " + spoken(date, departure)
+                        + "이에요. 이대로면 타야 할 교통편을 놓칠 수 있어요. 더 빠른 이동 수단을 고르거나 교통편 변경을 확인해 주세요.";
+            } else if (late > 0) {
+                message = name + " 도착 예상은 " + when + "이에요. " + mode + " 출발(" + spoken(date, departure)
+                        + ") 전 준비 여유 " + buffer + "분을 두려면 " + spoken(date, deadline) + "까지 도착해야 해서 "
+                        + late + "분 늦어요. 지금 바로 출발해 주세요.";
+            } else {
+                message = name + "까지 약 " + leg.recommended().minutes() + "분, " + when + " 도착 예상이에요. "
+                        + mode + " 출발(" + spoken(date, departure) + ") 전 준비 여유 " + buffer + "분을 두고도 "
+                        + (-late) + "분 남아요.";
+            }
+            return new Views.ReturnView(name, home.lat(), home.lon(), legView, localLabel(date, eta), eta.toString(),
+                    localLabel(date, deadline), localLabel(date, departure), mode, buffer, Math.max(late, 0), late > 0, message);
+        }
+        LocalTime windowEnd = ctx.windowEnd(date);
+        LocalDateTime latest = windowEnd == null ? null : date.atTime(windowEnd);
+        if (latest == null) {
+            String when0 = spoken(date, eta);
+            return new Views.ReturnView(name, home.lat(), home.lon(), legView, localLabel(date, eta), eta.toString(), null,
+                    null, null, 0, 0, false, name + "까지 약 " + leg.recommended().minutes() + "분, " + when0 + " 도착 예상이에요.");
+        }
+        int late = (int) java.time.Duration.between(latest, eta).toMinutes();
+        String when = spoken(date, eta);
+        String message = late > 0
+                ? name + " 도착 예상은 " + when + "로, 정해 둔 복귀 시각 " + latest.toLocalTime() + "보다 " + late + "분 늦어요."
+                : name + "까지 약 " + leg.recommended().minutes() + "분, " + when + " 도착 예상이에요.";
+        return new Views.ReturnView(name, home.lat(), home.lon(), legView, localLabel(date, eta), eta.toString(),
+                latest.toLocalTime().toString(),
+                null, null, 0, Math.max(late, 0), late > 0, message);
+    }
+
+    /** "23:10" 또는 "다음 날(12월 19일) 00:06"처럼 날짜가 바뀌면 날짜를 함께 쓴다. */
+    private static String spoken(LocalDate date, LocalDateTime at) {
+        long days = java.time.temporal.ChronoUnit.DAYS.between(date, at.toLocalDate());
+        String day = at.getMonthValue() + "월 " + at.getDayOfMonth() + "일";
+        return (days == 1 ? "다음 날(" + day + ") " : days > 1 ? day + " " : "") + at.toLocalTime();
+    }
+
+    private static String visitTip(String name, OpeningHours.Visit v) {
+        return switch (v.kind()) {
+            case "BREAK" -> name + "은(는) " + v.message().replace(" · ", "이라 ").replace("부터 입장", "부터 들어갈 수 있어요.")
+                    + " 기다리거나 근처의 다른 곳을 먼저 들러 주세요.";
+            case "AFTER_LAST_ORDER" -> name + "은(는) " + v.message().replace(" 지나 주문 불가", "이 지나 지금은 주문할 수 없어요.")
+                    + " 건너뛰고 다른 식당을 찾아 주세요.";
+            case "CLOSED_DAY" -> name + "은(는) 오늘(" + v.message() + ") 쉬는 날이에요. 건너뛰어 주세요.";
+            case "CLOSED" -> name + "은(는) 도착하면 문을 닫아요. 건너뛰어 주세요.";
+            default -> name + "은(는) 마감 전에 다 둘러보기 어려워요. 머무는 시간을 줄이거나 건너뛰어 주세요.";
+        };
     }
 
     private static String localLabel(LocalDate date, LocalDateTime at) {

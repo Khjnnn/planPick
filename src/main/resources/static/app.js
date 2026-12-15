@@ -781,14 +781,17 @@ function nextPanel() {
     clear();
   });
   const show=n=>{
-    $('nextResult').innerHTML=(n.dayFinished?`<h3>${esc(n.tip)}</h3>`:
+    const back=n.returnTrip;
+    const backHtml=back?`<div class="returnTrip"><h3>${esc(back.name)}(으)로 이동 · ${esc(back.eta)} 도착 예상</h3>${leg(back.leg)}
+       <p class="${back.late?'bad':'notice'}">${esc(back.message)}</p></div>`:'';
+    $('nextResult').innerHTML=(n.dayFinished?`<h3 class="${back?.late?'bad':''}">${esc(n.tip)}</h3>${back?leg(back.leg):''}`:
       `<p>${esc(n.currentLabel)}에서 이동 · ${esc(n.eta)} 도착 예상</p>
        <h2>${esc(n.next.name)}</h2>${leg(n.leg)}
        <p class="notice">${esc(n.tip)}</p>
        <div class="actions"><button id="done" class="primary">방문 완료</button><button id="skip" class="outline">건너뛰기</button></div>
        <table><thead><tr><th>장소</th><th>예정</th><th>다시 계산</th></tr></thead><tbody>
        ${n.remaining.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.plannedStart)}</td><td>${esc(r.newStart)}–${esc(r.newEnd)}
-        ${r.status==='OK'?'':`<p class="bad">${esc(r.status)}</p>`}</td></tr>`).join('')}</tbody></table>`) +
+        ${r.status==='OK'?'':`<p class="bad">${esc(r.status)}</p>`}</td></tr>`).join('')}</tbody></table>${backHtml}`) +
        '<div class="actions"><button id="resetDay" class="plain">이날 방문 기록 초기화</button></div>';
     const mark=skipped=>run('남은 시간을 계산하고 있어요',async()=>{
       const result=await api(base()+'/stops/'+encodeURIComponent(n.next.placeId)+'/done','POST',

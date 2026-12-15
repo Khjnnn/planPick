@@ -101,6 +101,16 @@ public final class Views {
 
     public record NextStopView(int dayNo, String date, String now, String currentLabel, Double currentLat,
                                Double currentLon, StopView next, LegView leg, String eta, int delayMinutes,
-                               List<RetimedStop> remaining, String tip, boolean dayFinished) {
+                               List<RetimedStop> remaining, String tip, boolean dayFinished,
+                               ReturnView returnTrip) {
+    }
+
+    /**
+     * 남은 방문 뒤 숙소나 귀가 지점으로 가는 구간. arriveAt 은 날짜까지 담은 도착 예상 시각이다. deadline 은 교통편 준비 여유를 뺀 도착 마감(교통편이 없으면 그날 복귀 시각),
+     * late 는 그 마감보다 늦을 때 참이다.
+     */
+    public record ReturnView(String name, Double lat, Double lon, LegView leg, String eta, String arriveAt, String deadline,
+                             String departure, String departureMode, int bufferMinutes, int lateMinutes, boolean late,
+                             String message) {
     }
 }

@@ -1,6 +1,8 @@
 package dev.planpick.domain;
 
 import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.EnumSet;
 import java.util.Map;
@@ -19,7 +21,7 @@ public record OpeningHours(LocalTime opens, LocalTime closes, LocalTime breakSta
     private static final String SEP = "\\s*[~〜～\\-–—]\\s*";
     private static final Pattern RANGE = Pattern.compile(T + SEP + T);
     private static final Pattern BREAK = Pattern.compile(
-            "(?iu)(?:브레이크\\s*타임|브레이크|break\\s*time|b\\s*/\\s*t|休憩(?:時間)?|中休み|준비\\s*시간)\\s*[:：]?\\s*" + T + SEP + T);
+            "(?iu)(?:브레이크\\s*타임|브레이크|break\\s*time|b\\s*/\\s*t|(?<![a-z])bt(?![a-z])|休憩(?:時間)?|中休み|준비\\s*시간)\\s*[:：]?\\s*" + T + SEP + T);
     private static final Pattern LAST_ORDER = Pattern.compile(
             "(?iu)(?:라스트\\s*오더|l\\s*\\.?\\s*o\\s*\\.?(?![a-z])|last\\s*order|주문\\s*마감|ラスト\\s*オーダー)\\s*[:：]?\\s*" + T);
     private static final Pattern KR_CLOSED = Pattern.compile(
@@ -111,6 +113,64 @@ public record OpeningHours(LocalTime opens, LocalTime closes, LocalTime breakSta
         if (p.lastOrder() == null || p.category() != PlaceCategory.FOOD && p.category() != PlaceCategory.CAFE) return false;
         if (p.opens() == null) return start.isAfter(p.lastOrder());
         return since(p.opens(), start) > since(p.opens(), p.lastOrder());
+    }
+
+    /**
+     * 도착 시각에 실제로 머물기 시작하는 시각과 막히는 이유. 휴무일, 여는 시각, 브레이크타임, 라스트오더, 마감과
+     * 자정 넘김을 한곳에서 판단해 계획·직접 편집·여행 중 재계산이 같은 경계를 쓴다.
+     * 경계는 모두 포함한다: 브레이크 시작 시각에 끝나거나 끝나는 시각에 들어가는 방문, 라스트오더 정각 도착은 된다.
+     *
+     * @param kind    CLOSED_DAY, AFTER_LAST_ORDER, CLOSED, CLOSING, BREAK 중 하나. 문제가 없으면 null
+     * @param message 사용자에게 보여 줄 짧은 상태 문구. 문제가 없으면 null
+     */
+    public record Visit(LocalDateTime start, LocalDateTime end, String kind, String message) {
+        public boolean ok() {
+            return kind == null;
+        }
+    }
+
+    public static Visit visit(Place p, LocalDate date, LocalDateTime arrive, int minutes) {
+        LocalDateTime start = arrive;
+        if (p == null) return new Visit(start, start.plusMinutes(minutes), null, null);
+        if (p.closedDays().contains(date.getDayOfWeek())) {
+            return new Visit(start, start.plusMinutes(minutes), "CLOSED_DAY", korean(date.getDayOfWeek()) + "요일 휴무");
+        }
+        boolean hasHours = p.hasOpeningHours() && !p.opens().equals(p.closes());
+        boolean overnight = hasHours && p.opens().isAfter(p.closes());
+        boolean earlyVisit = overnight && !start.plusMinutes(minutes).isAfter(date.atTime(p.closes()));
+        if (hasHours && !earlyVisit && start.isBefore(date.atTime(p.opens()))) {
+            start = date.atTime(p.opens());
+        }
+        String kind = null, message = null;
+        if (p.breakStart() != null && p.breakEnd() != null) {
+            LocalDateTime bs = date.atTime(p.breakStart()), be = date.atTime(p.breakEnd());
+            if (start.isBefore(be) && start.plusMinutes(minutes).isAfter(bs)) {
+                start = be;
+                kind = "BREAK";
+                message = "브레이크타임 " + p.breakStart() + "~" + p.breakEnd() + " · " + p.breakEnd() + "부터 입장";
+            }
+        }
+        LocalDateTime end = start.plusMinutes(minutes);
+        if (start.toLocalDate().equals(date) && afterLastOrder(p, start.toLocalTime())) {
+            return new Visit(start, end, "AFTER_LAST_ORDER", "라스트오더 " + p.lastOrder() + " 지나 주문 불가");
+        }
+        if (hasHours) {
+            LocalDateTime closes = overnight && !earlyVisit ? date.plusDays(1).atTime(p.closes()) : date.atTime(p.closes());
+            if (!start.isBefore(closes)) {
+                return new Visit(start, end, "CLOSED", "도착하면 문을 닫아요");
+            }
+            if (end.isAfter(closes)) {
+                return new Visit(start, end, "CLOSING", "마감 전에 다 못 봐요");
+            }
+        }
+        return new Visit(start, end, kind, message);
+    }
+
+    public static String korean(DayOfWeek day) {
+        return switch (day) {
+            case MONDAY -> "월"; case TUESDAY -> "화"; case WEDNESDAY -> "수"; case THURSDAY -> "목";
+            case FRIDAY -> "금"; case SATURDAY -> "토"; case SUNDAY -> "일";
+        };
     }
 
     private static int since(LocalTime from, LocalTime t) {

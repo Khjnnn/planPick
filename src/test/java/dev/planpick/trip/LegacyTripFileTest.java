@@ -40,6 +40,9 @@ class LegacyTripFileTest {
         ObjectNode after = (ObjectNode) mapper.readTree(store.write(session.snapshot()));
         before.remove("savedAt");
         after.remove("savedAt");
+        // B03: 저장 당시 진행 중이던 위치 검색은 재시작 뒤 이어지지 않으므로 '중단됨'으로 기록한다. 그 밖의 값은 그대로다.
+        assertThat(before.at("/locations/cand-0c3701da/status").asText()).isEqualTo("SEARCHING");
+        ((ObjectNode) before.at("/locations/cand-0c3701da")).put("status", "INTERRUPTED");
         assertThat(after.has("base")).isFalse();
         assertThat((JsonNode) after).isEqualTo(before);
 
