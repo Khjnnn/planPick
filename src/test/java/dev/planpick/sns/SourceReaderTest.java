@@ -85,7 +85,7 @@ class SourceReaderTest {
                 "<meta name='description' content='Log in to see photos and videos from your friends'>", "");
         String link = "https://www.instagram.com/reel/ABC12/";
         assertThatThrownBy(() -> reader.read(link, "")).isInstanceOf(SafeFetcher.FetchException.class)
-                .hasMessageContaining("붙여넣어");
+                .hasMessageContaining("붙여넣으면 이어서 진행");
         assertThat(reader.read(link, "🚩한강카페").text()).isEqualTo("🚩한강카페");
         assertThat(reader.read("잘못된 링크", "🚩한강카페").text()).isEqualTo("🚩한강카페");
     }

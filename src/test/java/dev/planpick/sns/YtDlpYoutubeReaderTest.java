@@ -9,7 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -38,7 +40,11 @@ class YtDlpYoutubeReaderTest {
                         throw new IOException(e);
                     }
                     List<String> child = List.of(java, "-cp", classes, FakeYtDlp.class.getName(), mode, language);
-                    Process started = new ProcessBuilder(child).directory(workdir.toFile()).start();
+                    ProcessBuilder builder = new ProcessBuilder(child).directory(workdir.toFile());
+                    // 테스트 JVM 안내 문구가 가짜 yt-dlp의 오류 출력에 섞이지 않게 한다.
+                    builder.environment().remove("JAVA_TOOL_OPTIONS");
+                    builder.environment().remove("JDK_JAVA_OPTIONS");
+                    Process started = builder.start();
                     process.set(started);
                     return started;
                 });
@@ -134,6 +140,33 @@ class YtDlpYoutubeReaderTest {
         assertThat(command.get()).isNull();
     }
 
+    @Test
+    void failuresAreExplainedByCauseWithoutRawErrorText() {
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("bot", "로봇 확인");
+        expected.put("private", "로그인이 필요한 영상");
+        expected.put("members", "로그인이 필요한 영상");
+        expected.put("blocked", "연결하지 못했어요");
+        expected.put("dns", "연결하지 못했어요");
+        expected.put("gone", "삭제됐거나 지역 제한");
+        expected.put("region", "삭제됐거나 지역 제한");
+        expected.put("limited", "요청이 많아");
+        expected.put("odd", "원인은 확인하지 못했어요");
+        expected.forEach((mode, cause) -> assertThatThrownBy(() -> reader(mode, 10).read(VIDEO_ID))
+                .as(mode)
+                .isInstanceOf(SafeFetcher.FetchException.class)
+                .hasMessageContaining(cause)
+                .hasMessageContaining(YtDlpYoutubeReader.PASTE)
+                .hasMessageNotContaining("ERROR")
+                .hasMessageNotContaining("/home/")
+                .hasMessageNotContaining("/tmp/")
+                .hasMessageNotContaining("abcdefghijk"));
+        // 다시 시도해도 소용없는 원인에는 재시도 안내를 붙이지 않는다.
+        assertThatThrownBy(() -> reader("private", 10).read(VIDEO_ID)).hasMessageNotContaining(YtDlpYoutubeReader.RETRY);
+        assertThatThrownBy(() -> reader("bot", 10).read(VIDEO_ID)).hasMessageContaining(YtDlpYoutubeReader.RETRY);
+        assertThat(directory.get()).doesNotExist();
+    }
+
     /** 네트워크 없이 stdout/stderr, 파일 생성, 종료코드를 실제 자식 프로세스로 검증한다. */
     public static class FakeYtDlp {
         public static void main(String[] args) throws Exception {
@@ -146,6 +179,22 @@ class YtDlpYoutubeReaderTest {
             if (mode.equals("large")) {
                 System.out.print("x".repeat(YtDlpYoutubeReader.MAX_METADATA_BYTES + 1));
                 return;
+            }
+            String failure = switch (mode) {
+                case "bot" -> "ERROR: [youtube] abcdefghijk: Sign in to confirm you’re not a bot. Use --cookies /home/someone/secret.txt";
+                case "private" -> "ERROR: [youtube] abcdefghijk: Private video. Sign in if you've been granted access";
+                case "members" -> "ERROR: [youtube] abcdefghijk: Join this channel to get access to members-only content";
+                case "blocked" -> "ERROR: [youtube] abcdefghijk: Unable to download API page: HTTP Error 403: Forbidden";
+                case "dns" -> "ERROR: Unable to download webpage: <urlopen error [Errno -3] Temporary failure in name resolution>";
+                case "gone" -> "ERROR: [youtube] abcdefghijk: Video unavailable. This video has been removed by the uploader";
+                case "region" -> "ERROR: [youtube] abcdefghijk: The uploader has not made this video available in your country";
+                case "limited" -> "ERROR: [youtube] abcdefghijk: HTTP Error 429: Too Many Requests";
+                case "odd" -> "ERROR: something nobody expected at /tmp/private-path";
+                default -> null;
+            };
+            if (failure != null) {
+                System.err.print(failure);
+                System.exit(1);
             }
             if (mode.equals("bad")) {
                 System.out.print("private diagnostic");

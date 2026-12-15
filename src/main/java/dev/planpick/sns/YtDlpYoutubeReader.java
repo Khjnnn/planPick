@@ -54,10 +54,15 @@ public class YtDlpYoutubeReader implements YoutubeReader {
             String language = "ko";
             ProcessResult result = run(url, language, directory, deadline);
             String[] lines = result.output().split("\\r?\\n", 2);
-            JsonNode info = mapper.readTree(lines[0]);
+            JsonNode info;
+            try {
+                info = mapper.readTree(lines[0]);
+            } catch (IOException e) {
+                info = null;
+            }
             if (info == null || !info.isObject() || !videoId.equals(info.path("id").asText())
                     || info.path("title").asText().isBlank()) {
-                throw unavailable();
+                throw failure(result.errors());
             }
 
             // 여러 언어를 한꺼번에 내려받으면 불필요한 요청이 생기며 호출 제한에 걸릴 수 있다.
@@ -138,20 +143,25 @@ public class YtDlpYoutubeReader implements YoutubeReader {
                 "--write-subs", "--write-auto-subs", "--sub-langs", language,
                 "--sub-format", "json3", "--output", directory.resolve("video.%(ext)s").toString(),
                 "--", url);
-        Process process = starter.start(command, directory);
+        Process process;
+        try {
+            process = starter.start(command, directory);
+        } catch (IOException e) {
+            throw new SafeFetcher.FetchException("유튜브 수집 도구(yt-dlp)를 찾지 못했어요. 서버에 설치돼 있는지 확인이 필요해요. " + PASTE);
+        }
         ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor();
         Future<Captured> output = readers.submit(() -> capture(process.getInputStream(), MAX_METADATA_BYTES));
         Future<Captured> errors = readers.submit(() -> capture(process.getErrorStream(), 64 * 1024));
         try {
             if (!process.waitFor(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
-                throw new SafeFetcher.FetchException("유튜브 자료를 읽는 시간이 초과됐습니다. 자막이나 메모를 붙여넣어 주세요.");
+                throw new SafeFetcher.FetchException("유튜브 자료를 읽는 시간이 초과됐어요. " + PASTE + " " + RETRY);
             }
             Captured captured = output.get(2, TimeUnit.SECONDS);
-            errors.get(2, TimeUnit.SECONDS);
+            Captured stderr = errors.get(2, TimeUnit.SECONDS);
             if (captured.truncated()) {
                 throw new SafeFetcher.FetchException("유튜브 자료가 너무 큽니다. 필요한 부분을 붙여넣어 주세요.");
             }
-            return new ProcessResult(process.exitValue(), captured.text());
+            return new ProcessResult(process.exitValue(), captured.text(), stderr.text());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new SafeFetcher.FetchException("유튜브 자료 읽기가 중단됐습니다.");
@@ -247,8 +257,44 @@ public class YtDlpYoutubeReader implements YoutubeReader {
         }
     }
 
+    static final String PASTE = "제목·설명·자막을 붙여넣으면 이어서 진행할 수 있어요.";
+    static final String RETRY = "잠시 뒤 다시 시도해도 돼요.";
+
     private static SafeFetcher.FetchException unavailable() {
-        return new SafeFetcher.FetchException("유튜브 자료를 자동으로 읽지 못했습니다. 수집 도구 설치를 확인하거나 자막·메모를 붙여넣어 주세요.");
+        return failure("");
+    }
+
+    /**
+     * yt-dlp 오류 출력을 사용자가 할 수 있는 일로 바꾼다. 원문 오류는 주소·쿠키 경로 등을 담을 수 있어 그대로 보여주지 않는다.
+     */
+    static SafeFetcher.FetchException failure(String stderr) {
+        String e = stderr == null ? "" : stderr.toLowerCase(Locale.ROOT);
+        String reason;
+        boolean retry = true;
+        if (e.contains("not a bot") || e.contains("captcha") || e.contains("unusual traffic")) {
+            reason = "유튜브가 자동 수집을 막았어요(로봇 확인 요청).";
+        } else if (e.contains("http error 429") || e.contains("too many requests")) {
+            reason = "요청이 많아 유튜브가 잠시 수집을 막았어요.";
+        } else if (e.contains("private video") || e.contains("video is private") || e.contains("members-only")
+                || e.contains("members only") || e.contains("join this channel") || e.contains("confirm your age")
+                || e.contains("age-restricted") || e.contains("sign in") || e.contains("login required")) {
+            reason = "비공개, 멤버십 전용, 연령 확인처럼 로그인이 필요한 영상이라 읽을 수 없어요.";
+            retry = false;
+        } else if (e.contains("http error 403") || e.contains("forbidden") || e.contains("resolve")
+                || e.contains("name resolution") || e.contains("name or service not known")
+                || e.contains("urlopen error") || e.contains("connection refused")
+                || e.contains("network is unreachable") || e.contains("timed out") || e.contains("proxy")
+                || e.contains("ssl") || e.contains("unable to connect") || e.contains("connection reset")) {
+            reason = "유튜브에 연결하지 못했어요. 네트워크가 막혔거나 접근이 거부됐어요.";
+        } else if (e.contains("video unavailable") || e.contains("has been removed") || e.contains("not available")
+                || e.contains("geo") || e.contains("country") || e.contains("http error 404")
+                || e.contains("does not exist")) {
+            reason = "영상을 볼 수 없어요. 삭제됐거나 지역 제한이 걸린 영상일 수 있어요.";
+            retry = false;
+        } else {
+            reason = "유튜브 자료를 자동으로 읽지 못했어요. 원인은 확인하지 못했어요.";
+        }
+        return new SafeFetcher.FetchException(reason + " " + PASTE + (retry ? " " + RETRY : ""));
     }
 
     @FunctionalInterface
@@ -259,6 +305,6 @@ public class YtDlpYoutubeReader implements YoutubeReader {
     private record Captured(String text, boolean truncated) {
     }
 
-    private record ProcessResult(int exitCode, String output) {
+    private record ProcessResult(int exitCode, String output, String errors) {
     }
 }

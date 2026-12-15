@@ -133,7 +133,7 @@ public class SourceReader {
         String url = "https://www.instagram.com/" + type + "/" + path.group(2) + "/";
         SafeFetcher.Page page = fetcher.fetch(url);
         if (page.url().contains("/accounts/login")) {
-            throw new SafeFetcher.FetchException("로그인이 필요한 게시물입니다. 캡션을 붙여넣어 주세요.");
+            throw new SafeFetcher.FetchException("로그인이 필요한 게시물이라 읽을 수 없어요. 캡션을 붙여넣으면 이어서 진행할 수 있어요.");
         }
         Document doc = Jsoup.parse(page.body());
         String caption = "";
@@ -159,7 +159,7 @@ public class SourceReader {
             }
         }
         if (caption.isBlank()) {
-            throw new SafeFetcher.FetchException("인스타그램 공개 캡션을 읽지 못했습니다. 게시물의 캡션을 붙여넣어 주세요.");
+            throw new SafeFetcher.FetchException("인스타그램 공개 캡션을 읽지 못했어요. 삭제됐거나 로그인한 사람에게만 보이는 게시물일 수 있어요. 캡션을 붙여넣으면 이어서 진행할 수 있어요.");
         }
         caption = caption.replace('\u2028', '\n').replace('\u2029', '\n');
         String firstLine = caption.lines().findFirst().orElseThrow();
