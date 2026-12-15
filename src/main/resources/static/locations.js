@@ -19,7 +19,7 @@ const countryName = new Intl.DisplayNames(['ko'],{type:'region'});
 const region = ()=> $('reservations').elements.region.value;
 const city = ()=> destination.name;
 const areas = ()=> Object.hasOwn(AREAS,city()) && destination.countryCode==='KR' ? AREAS[city()] : {};
-let destination=presets[0], hotelAddress='', resolving=null;
+let destination=presets[0], hotelAddress='', resolving=null, hotelPointName=null;
 // 당일치기는 숙소 없이 도착역·공항이나 직접 고른 위치에서 시작할 수 있고, 다른 역에서 귀가할 수 있다.
 let endPoint=null;
 // 화면에 마지막으로 반영한 기준점 종류. 날짜를 바꿔 종류가 달라지면 이전 위치를 숙소로 넘기지 않는다.
@@ -256,6 +256,8 @@ function showAddress(text='') {
     `${hotelAddress || '지도에서 지정한 위치'} · ${(+val('lat')).toFixed(5)}, ${(+val('lon')).toFixed(5)}`:'');
 }
 function setHotelPoint(p,address='') {
+  // 좌표만 넣은 지점은 이름이 비어 있다. 처음 붙이는 이름은 그 좌표의 이름으로 본다.
+  hotelPointName=val('hotel').trim();
   $('lat').value=p.lat;
   $('lon').value=p.lon;
   hotelAddress=address.slice(0,300);
@@ -366,12 +368,18 @@ function initLocations() {
   $('hotel').oninput=()=>{
     refreshLinks();
     $('hotelResults').replaceChildren();
-    if(formBase()!=='LODGING' && val('lat')) {
-      // 숙소가 아닌 출발점은 이름이 바뀌면 위치를 다시 확인받는다.
+    if(formBase()!=='LODGING' && val('lat') && hotelPointName==='') {
+      showAddress('입력한 좌표에 이름을 붙였어요. 다른 장소라면 위치를 다시 검색해 주세요.');
+    } else if(formBase()!=='LODGING' && val('lat') && val('hotel').trim()!==hotelPointName) {
+      // 숙소가 아닌 출발점은 이름이 다른 곳으로 바뀌면 위치를 다시 확인받는다.
       for(const id of ['lat','lon']) $(id).value='';
       hotelAddress='';
       showAddress('이름이 바뀌었어요. 위치 검색으로 정확한 지점을 다시 골라 주세요.');
     } else if(hotelAddress&&val('area')==='pin') showAddress('숙소명이 바뀌었어요. 기존 위치를 유지하려면 그대로 저장하고, 다른 숙소라면 다시 검색하세요.');
+  };
+  $('hotel').onchange=()=>{
+    // 입력을 마치면 그 이름을 좌표의 이름으로 확정한다. 이후 다른 이름으로 바꾸면 위치를 다시 고른다.
+    if(hotelPointName===''&&val('lat')) hotelPointName=val('hotel').trim();
   };
   $('endName').oninput=()=>{
     $('endName').setCustomValidity('');

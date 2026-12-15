@@ -311,6 +311,7 @@ function loadForm() {
   $('lat').value=trip.lodging.lat;
   $('lon').value=trip.lodging.lon;
   $('hotel').value=trip.lodging.name;
+  hotelPointName=trip.lodging.name.trim();
   $('hotelResults').replaceChildren();
   $('hotelCoords').value='';
   $('hotelCoords').setCustomValidity('');

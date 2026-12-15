@@ -101,7 +101,8 @@ function orderCandidates() {
   const sort=val('sortCandidates');
   const anchors=manualMode?(draftDay()?.stops||[]):selected();
   const origin=sort==='last'&&anchors.length?anchors.at(-1):trip.lodging;
-  const route=sort==='route'&&anchors.length>0;
+  // 방문지가 없어도 출발점에서 귀가 지점까지 가는 길에 들르는 우회 거리로 정렬한다.
+  const route=sort==='route';
   const latest=new Map(trip.sources.map((s,i)=>[s.url,i]));
   const items=trip.candidates.map(c=>{
     const lookup=trip.locations[c.id];
@@ -175,7 +176,9 @@ function renderCandidates(){
   $('visibleCount').textContent=shown.length;
   const pending=items.filter(i=>i.lookup?.status==='SEARCHING').length;
   const point=origin===trip.lodging?tripBase().start:origin.name;
-  const basis=route?(manualMode?`${editDay}일차`:'선택 목록 순서')+' 동선에 들를 때 늘어나는 최소 직선거리 · 순서는 직접 조정':
+  const anchorCount=(manualMode?(draftDay()?.stops||[]):selected()).length;
+  const basis=route?(anchorCount?(manualMode?`${editDay}일차`:'선택 목록 순서')+' 동선에 들를 때 늘어나는 최소 직선거리 · 순서는 직접 조정':
+    `${tripBase().start}에서 ${tripBase().returnPoint===trip.lodging?tripBase().start:tripBase().returnPoint.name||'귀가 지점'}까지 가는 길에 들를 때 늘어나는 직선거리`):
     `${point}에서 직선거리 기준`;
   $('lookupStatus').textContent=basis+(pending?` · ${pending}곳 위치 검색 중`:'');
   let previous='';
