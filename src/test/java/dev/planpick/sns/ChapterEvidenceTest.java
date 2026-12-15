@@ -73,4 +73,16 @@ class ChapterEvidenceTest {
         assertThat(AreaNames.clues("이 지역은 처음인데 남포동 쪽으로 걸었어요. 냉면도 먹고 운동도 했어요"))
                 .containsExactly("남포동");
     }
+
+    @Test
+    void storesAfterAnotherRegionChapterAreMarkedAsThatSegment() {
+        var found = parse("24:34 예시팥빙수 본점\n26:26 경주\n27:50 밀면식당", List.of());
+        assertThat(found.places).extracting(p -> p.name).containsExactly("예시팥빙수 본점", "밀면식당");
+        assertThat(found.places.getFirst().reason).doesNotContain("구간");
+        assertThat(found.places.getLast().reason).contains("영상의 경주 구간에 나온 곳");
+        assertThat(CandidateResolver.withOutsideNote(found.places.getLast().reason, "부산", ""))
+                .contains("목적지 밖(경주)일 수 있어 확인 필요");
+        // 목적지가 그 지역이면 밖이라고 하지 않는다.
+        assertThat(CandidateResolver.withOutsideNote(found.places.getLast().reason, "경주", "")).doesNotContain("목적지 밖");
+    }
 }

@@ -66,7 +66,7 @@ class WorldTripTest {
     void automaticLookupKeepsTheChosenBranchAndHighlightsThroughExport() throws Exception {
         Location a = new Location("수풀박물관 본관", "Tokyo 1", 35.6813, 139.7671, "JP", "지도", "Asia/Tokyo", false, "");
         Location b = new Location("수풀박물관 별관", "Tokyo 2", 35.6814, 139.7672, "JP", "지도", "Asia/Tokyo", false, "");
-        when(locator.locate("수풀박물관", "", "도쿄", "JP", 35.6812, 139.7671)).thenReturn(List.of(a, b));
+        when(locator.locate(org.mockito.ArgumentMatchers.eq("수풀박물관"), org.mockito.ArgumentMatchers.eq(""), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("도쿄"), org.mockito.ArgumentMatchers.eq("JP"), org.mockito.ArgumentMatchers.eq(35.6812), org.mockito.ArgumentMatchers.eq(139.7671))).thenReturn(List.of(a, b));
         String trip = "/api/trips/" + call(jsonPost("/api/trips/booked", tokyo())).path("id").asText();
         String text = "📍수풀박물관\n특징: 희귀 식물 전시\n꿀팁: 평일 오전에 입장";
         JsonNode extracted = call(jsonPost(trip + "/sources", mapper.createObjectNode().put("pastedText", text)));
@@ -100,7 +100,7 @@ class WorldTripTest {
     void changingTheAutoPickedBranchRecalculatesTheRouteAndKeepsTheUserEditedSchedule() throws Exception {
         Location a = new Location("수풀박물관 본관", "Tokyo 1", 35.6813, 139.7671, "JP", "지도", "Asia/Tokyo", false, "");
         Location b = new Location("수풀박물관 별관", "Tokyo 2", 35.7148, 139.7967, "JP", "지도", "Asia/Tokyo", false, "");
-        when(locator.locate("수풀박물관", "", "도쿄", "JP", 35.6812, 139.7671)).thenReturn(List.of(a, b));
+        when(locator.locate(org.mockito.ArgumentMatchers.eq("수풀박물관"), org.mockito.ArgumentMatchers.eq(""), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("도쿄"), org.mockito.ArgumentMatchers.eq("JP"), org.mockito.ArgumentMatchers.eq(35.6812), org.mockito.ArgumentMatchers.eq(139.7671))).thenReturn(List.of(a, b));
         String trip = "/api/trips/" + call(jsonPost("/api/trips/booked", tokyo())).path("id").asText();
         var text = mapper.createObjectNode().put("pastedText", "📍수풀박물관\n꿀팁: 평일 오전에 입장");
         JsonNode extracted = call(jsonPost(trip + "/sources", text));
@@ -150,10 +150,30 @@ class WorldTripTest {
     }
 
     @Test
+    void sameNameStoreInsideTheDestinationIsNotConfirmedForAnotherRegionSegment() throws Exception {
+        // C06: 영상의 경주 구간에 나온 가게를 부산 안의 같은 이름 가게로 확정하지 않는다.
+        Location busanStore = new Location("모래밀면", "부산광역시 남구 예시로 1", 35.13, 129.09, "KR", "지도", "Asia/Seoul", false, "");
+        when(locator.locate(org.mockito.ArgumentMatchers.eq("모래밀면"), org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("KR"),
+                org.mockito.ArgumentMatchers.anyDouble(), org.mockito.ArgumentMatchers.anyDouble())).thenReturn(List.of(busanStore));
+        ObjectNode busan = booking("부산", "KR", "Asia/Seoul", 35.1796, 129.0756).put("lat", 35.158).put("lon", 129.161);
+        String trip = "/api/trips/" + call(jsonPost("/api/trips/booked", busan)).path("id").asText();
+        JsonNode extracted = call(jsonPost(trip + "/sources",
+                mapper.createObjectNode().put("pastedText", "24:34 예시빙수 본점\n26:26 경주\n27:50 모래밀면")));
+        JsonNode noodle = null;
+        for (JsonNode c : extracted.path("candidates")) if (c.path("name").asText().equals("모래밀면")) noodle = c;
+        assertThat(noodle).isNotNull();
+        assertThat(noodle.path("reason").asText()).contains("경주 구간", "목적지 밖(경주)");
+        String cid = noodle.path("id").asText();
+        await().atMost(3, TimeUnit.SECONDS).untilAsserted(() ->
+                assertThat(call(get(trip + "/locations")).path(cid).path("status").asText()).isEqualTo("CHECK"));
+    }
+
+    @Test
     void lateLookupDoesNotReplaceAManuallyPinnedLocation() throws Exception {
         CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
         Location found = new Location("별가람식당", "Tokyo 1", 35.6813, 139.7671, "JP", "지도", "Asia/Tokyo", false, "");
-        when(locator.locate("별가람식당", "", "도쿄", "JP", 35.6812, 139.7671)).thenAnswer(invocation -> {
+        when(locator.locate(org.mockito.ArgumentMatchers.eq("별가람식당"), org.mockito.ArgumentMatchers.eq(""), org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.eq("도쿄"), org.mockito.ArgumentMatchers.eq("JP"), org.mockito.ArgumentMatchers.eq(35.6812), org.mockito.ArgumentMatchers.eq(139.7671))).thenAnswer(invocation -> {
             started.countDown();
             release.await(4, TimeUnit.SECONDS);
             return List.of(found);

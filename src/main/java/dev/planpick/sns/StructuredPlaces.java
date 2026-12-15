@@ -122,8 +122,16 @@ public final class StructuredPlaces {
         Map<Heading, List<String>> remarks = remarksByChapter(chapterTimes, text.captions());
         Item store = null;
         boolean inMenuRun = false;
+        String region = "";
         for (int i = 0; i < headings.size() && places.size() < 40; i++) {
             Heading heading = headings.get(i);
+            // "26:26 경주"처럼 지역 이름만 있는 챕터 뒤의 가게는 그 지역 구간에 나온 곳이다(C06).
+            String chapterArea = heading.second() >= 0 ? heading.name().strip().replaceFirst("(?:시|군)?\\s*(?:여행|가는\\s*길|도착)?$", "") : "";
+            if (heading.second() >= 0 && AreaNames.isArea(chapterArea)) {
+                region = chapterArea;
+                store = null;
+                continue;
+            }
             int end = i + 1 == headings.size() ? lines.size() : headings.get(i + 1).index();
             List<String> details = new ArrayList<>(lines.subList(heading.index() + 1, end));
             details.addAll(remarks.getOrDefault(heading, List.of()));
@@ -137,6 +145,9 @@ public final class StructuredPlaces {
             // 한 가게만 소개하는 릴스는 본문 끝에 상호와 주소를 붙이는 경우가 많다.
             if (headings.size() == 1 && heading.second() < 0) details.addAll(lines.subList(0, heading.index()));
             Item item = readSection(places, heading, lines.get(heading.index()), details, text.title());
+            if (item != null && !region.isEmpty() && !item.reason.contains("구간에 나온 곳")) {
+                item.reason += " · 영상의 " + region + " 구간에 나온 곳";
+            }
             store = item != null && ("FOOD".equals(item.category) || "CAFE".equals(item.category))
                     && heading.second() >= 0 ? item : null;
             inMenuRun = false;

@@ -83,6 +83,14 @@ public final class CandidateLookups {
                         .map(point -> List.of(locator.refine(point, c.name(), country)))
                         .orElseGet(() -> locator.locate(c.name(), c.areaHint(), clueText(c), city, country, origin.lat(), origin.lon())
                                 .stream().filter(Objects::nonNull).limit(3).toList());
+                var outside = OUTSIDE.matcher(c.reason() == null ? "" : c.reason());
+                if (outside.find()) {
+                    // 여행지 밖으로 적힌 곳은 그 지역 주소가 아닌 같은 이름 가게로 확정하지 않는다(C06).
+                    String area = outside.group(1);
+                    matches = matches.stream().map(p -> p.approximate() || p.address().contains(area) ? p
+                            : new Location(p.name(), p.address(), p.lat(), p.lon(), p.countryCode(), p.source(),
+                            p.timezone(), true, p.url())).toList();
+                }
                 String status = matches.isEmpty() ? "NOT_FOUND"
                         : matches.size() > 1 || matches.getFirst().approximate() ? "CHECK" : "FOUND";
                 finish(s, task, status, matches);
@@ -91,6 +99,8 @@ public final class CandidateLookups {
             }
         }
     }
+
+    private static final java.util.regex.Pattern OUTSIDE = java.util.regex.Pattern.compile("목적지 밖\\(([^)]+)\\)");
 
     /** 위치 정렬에만 쓰는 원문 단서. 외부 검색어에는 넣지 않는다. */
     private static String clueText(Candidate c) {

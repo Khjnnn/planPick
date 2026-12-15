@@ -94,8 +94,20 @@ public class CandidateResolver {
     }
 
     /** 게시물 주소가 목적지와 다른 시·군이면 근거에 적어 둔다. 후보에서 빼지는 않는다. */
+    private static final java.util.regex.Pattern SEGMENT = java.util.regex.Pattern.compile("영상의 (\\S+) 구간에 나온 곳");
+
     static String withOutsideNote(String reason, String city, String address) {
         String outside = dev.planpick.sns.AreaNames.outsideDestination(city, address);
+        var segment = SEGMENT.matcher(reason);
+        if (outside.isEmpty() && address.isBlank() && segment.find()) {
+            // 챕터 구간만으로는 단정하지 않는다. 목적지와 다른 지역 구간이면 여행지 밖일 수 있다고 알린다.
+            outside = dev.planpick.sns.AreaNames.outsideDestination(city, segment.group(1) + "시");
+            if (outside.isEmpty()) outside = dev.planpick.sns.AreaNames.outsideDestination(city, segment.group(1) + "군");
+            if (!outside.isEmpty() && !reason.contains("목적지 밖")) {
+                return reason + " · 목적지 밖(" + outside + ")일 수 있어 확인 필요";
+            }
+            return reason;
+        }
         if (outside.isEmpty() || reason.contains("목적지 밖")) return reason;
         String note = "주소가 목적지 밖(" + outside + ")이에요";
         return reason.isBlank() ? note : reason + " · " + note;
