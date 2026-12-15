@@ -27,10 +27,16 @@ import java.util.Set;
 @Component
 public class ItineraryValidator {
 
+    /**
+     * 식사로 인정하는 허용 범위. 자동 일정은 이 안에서 선호 시각(점심 11:30, 저녁 18:00)을 먼저 고르고,
+     * 안 되면 허용 범위의 이른 시각(11:00, 17:30)으로 넣는다.
+     */
     static final LocalTime LUNCH_FROM = LocalTime.of(11, 0);
     static final LocalTime LUNCH_TO = LocalTime.of(14, 0);
     static final LocalTime DINNER_FROM = LocalTime.of(17, 30);
     static final LocalTime DINNER_TO = LocalTime.of(20, 30);
+    /** 야경으로 보는 시작 시각. 이보다 이르면 낮 방문으로 알린다. */
+    static final LocalTime EVENING_FROM = LocalTime.of(17, 30);
 
     private final TravelEstimator estimator;
 
@@ -194,9 +200,17 @@ public class ItineraryValidator {
                                 + " 까지 " + leg.recommended().mode().label() + " 약 " + needed + "분이 걸리는데 "
                                 + gap + "분만 비어 있습니다."));
                     } else if (gap - needed >= LONG_WAIT_MINUTES) {
-                        LocalTime idleFrom = prevEnd.plusMinutes(needed);
-                        warnings.add(new Issue(d, place.id(), "LONG_WAIT", idleFrom + "~" + start + " 약 "
-                                + (gap - needed) + "분이 비어요. " + waitCause(place, start, fromBase)
+                        // 화면과 요약표는 출발점을 첫 장소 시작에서 이동 시간을 뺀 시각에 떠나는 것으로 보여 준다.
+                        // 그래서 첫 장소 앞의 여유는 출발 전 시간으로, 장소 사이의 여유는 도착 뒤 기다리는 시간으로 쓴다.
+                        String period = fromBase
+                                ? prevEnd + "~" + start.minusMinutes(needed) + " 약 " + (gap - needed) + "분은 "
+                                        + base(ctx) + "에서 출발 전 여유예요(" + start.minusMinutes(needed) + " 출발, "
+                                        + leg.recommended().mode().label() + " 약 " + needed + "분). "
+                                : prevEnd.plusMinutes(needed) + "~" + start + " 약 " + (gap - needed) + "분이 비어요("
+                                        + prevEnd + "에 앞 장소를 나와 약 " + needed + "분 이동한 뒤). ";
+                        warnings.add(new Issue(d, place.id(), "LONG_WAIT", period
+                                + waitCause(place, start, fromBase, stop.note(),
+                                fromBase ? prevEnd : prevEnd.plusMinutes(needed))
                                 + " 아래 후보 중 원하는 곳을 직접 넣거나 순서를 바꿀 수 있어요. 고르지 않은 장소는 "
                                 + "자동으로 넣지 않아요."));
                     }
@@ -207,6 +221,9 @@ public class ItineraryValidator {
             if (weather != null && weather.rainy() && !place.indoor()) {
                 warnings.add(new Issue(d, place.id(), "RAIN_OUTDOOR", "이날 비 올 확률이 "
                         + weather.precipitationProbability() + "%인데 " + place.name() + " 은(는) 실외입니다."));
+            }
+            if (place.category() == PlaceCategory.NIGHTVIEW && start.isBefore(EVENING_FROM)) {
+                warnings.add(new Issue(d, place.id(), "NIGHTVIEW_DAYTIME", nightViewNote(ctx, place, start)));
             }
             if (place.category() == PlaceCategory.FOOD) {
                 lunch |= overlaps(start, end, LUNCH_FROM, LUNCH_TO);
@@ -245,22 +262,61 @@ public class ItineraryValidator {
     /** 마지막 장소 뒤 귀가까지 이만큼 남으면 알린다. */
     static final int FREE_TIME_MINUTES = 90;
 
-    /** 왜 기다리는지. 운영 시작, 브레이크타임, 식사·야경 시간대 순서로 확인하고 모르면 앞 일정 때문이라고 한다. */
-    static String waitCause(Place place, LocalTime start, boolean fromBase) {
-        if (place.hasOpeningHours() && !place.opens().equals(place.closes())
-                && !start.isAfter(place.opens().plusMinutes(1))) {
+    /**
+     * 왜 기다리는지. 기다리는 동안 문을 여는 시각과 식사·야경 시간대가 함께 걸리면 둘 다 말한다.
+     * 운영 시작, 브레이크타임, 식사·야경 시간대 순서로 확인하고 모르면 앞 일정 때문이라고 한다.
+     */
+    static String waitCause(Place place, LocalTime start, boolean fromBase, String slot, LocalTime idleFrom) {
+        boolean hours = place.hasOpeningHours() && !place.opens().equals(place.closes());
+        boolean opensDuringWait = hours && place.opens().isAfter(idleFrom) && !place.opens().isAfter(start);
+        String meal = "점심".equals(slot) || "저녁".equals(slot) ? slot + " 식사 시간"
+                : "저녁 전망".equals(slot) ? "저녁 야경 시간" : null;
+        if (opensDuringWait && meal != null && start.isAfter(place.opens().plusMinutes(1))) {
+            return place.name() + "이(가) " + place.opens() + "에 문을 열고, " + meal + "에 맞춰 " + start
+                    + "에 들어가도록 잡아서 기다려요.";
+        }
+        if (hours && !start.isAfter(place.opens().plusMinutes(1))) {
             return place.name() + "이(가) " + place.opens() + "에 문을 열어서 기다려요.";
         }
         if (place.breakEnd() != null && start.equals(place.breakEnd())) {
             return place.name() + "의 브레이크타임이 " + place.breakEnd() + "에 끝나서 기다려요.";
         }
-        if (place.category() == PlaceCategory.FOOD && (start.equals(LocalTime.of(11, 30)) || start.equals(LocalTime.of(18, 0)))) {
-            return place.name() + "을(를) 식사 시간에 맞추느라 기다려요.";
+        if (meal != null) {
+            return place.name() + "을(를) " + meal + "에 맞추느라 기다려요.";
         }
-        if (place.category() == PlaceCategory.NIGHTVIEW && !start.isBefore(LocalTime.of(17, 30))) {
+        if (place.category() == PlaceCategory.NIGHTVIEW && !start.isBefore(EVENING_FROM)) {
             return place.name() + "을(를) 저녁 야경 시간에 맞추느라 기다려요.";
         }
         return fromBase ? "첫 장소를 이 시각으로 정해서 기다려요." : "앞 장소에서 예정보다 일찍 나오게 돼요.";
+    }
+
+    /** 야경 장소를 낮에 넣은 경우. 다른 날 저녁이 가능한지, 아니면 어떤 선택이 있는지 알려 준다. */
+    private String nightViewNote(PlanningContext ctx, Place place, LocalTime start) {
+        String head = place.name() + "은(는) 야경 장소인데 " + start + " 낮 방문으로 잡혀 있어요. ";
+        List<String> evenings = new ArrayList<>();
+        for (LocalDate date : ctx.dates()) {
+            if (!ctx.usable(date) || place.closedDays().contains(date.getDayOfWeek())) {
+                continue;
+            }
+            LocalTime from = ctx.windowStart(date).isAfter(EVENING_FROM) ? ctx.windowStart(date) : EVENING_FROM;
+            LocalTime closes = place.hasOpeningHours() && place.closes().isAfter(place.opens()) ? place.closes() : null;
+            LocalTime until = closes != null && closes.isBefore(ctx.windowEnd(date)) ? closes : ctx.windowEnd(date);
+            int back = 0;
+            GeoPoint home = ctx.constraints().returnPoint(date);
+            if (home != null) {
+                back = estimator.estimate(place.id(), place.point(), ctx.constraints().returnId(date), home,
+                        scenario(ctx, ctx.weather().get(date))).recommended().minutes();
+            }
+            if (until.isAfter(from) && Duration.between(from, until).toMinutes() - back >= place.stayMinutes()) {
+                evenings.add(date.getMonthValue() + "월 " + date.getDayOfMonth() + "일");
+            }
+        }
+        if (!evenings.isEmpty()) {
+            return head + String.join(", ", evenings) + " 저녁에는 넣을 수 있어요. 일정 편집에서 그날 저녁으로 옮겨 보세요.";
+        }
+        return head + "여행 가능 시간 안에는 저녁(" + EVENING_FROM + " 이후)에 " + place.stayMinutes()
+                + "분 머물고 돌아갈 시간이 없어 야경은 볼 수 없어요. 낮 방문으로 두거나, 선택을 해제하거나, "
+                + "귀가 교통편을 늦춰 다시 짜 보세요.";
     }
 
     private static String base(PlanningContext ctx) {

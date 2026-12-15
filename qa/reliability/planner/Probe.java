@@ -119,5 +119,41 @@ class Probe {
   System.out.println(k+" stops => "+ans.draft().days().getFirst().stops().size()+" included, "+((System.nanoTime()-start)/1000000.0)+" ms");
  }
  }
- public static void main(String[] a){testNext();multi();compare();}
+ static GeoPoint hakata=new GeoPoint(33.5897,130.4207);
+ /** D05: 하카타역 14시 시작, 18:20 기차, 후쿠오카타워 야경 60분과 식당. 당일치기와 1박 2일을 함께 본다. */
+ static void nightView(){
+  Place tower=new Place("tower","후쿠오카타워","후쿠오카",PlaceCategory.NIGHTVIEW,33.5933,130.3515,true,60,t("09:30"),t("22:00"),Set.of(),List.of(),"manual");
+  Place ramen=new Place("ramen","라멘집","후쿠오카",PlaceCategory.FOOD,33.5903,130.4150,true,45,t("11:00"),t("22:00"),Set.of(),List.of(),"manual");
+  for(int days:new int[]{1,2}){
+   var arr=List.of(tower,ramen);
+   var ctx=new PlanningContext(new TripRequest("후쿠오카",day,days,t("09:00"),t("22:00"),Pace.NORMAL,List.of(),""),provider(arr),Map.of(),new LinkedHashSet<>(List.of("tower","ramen")),
+    days==1?new TravelConstraints(day.atTime(14,0),day.atTime(18,20),hakata,"하카타역",TransportType.TRAIN,TransportType.TRAIN,hakata,"하카타역")
+           :new TravelConstraints(day.atTime(14,0),day.plusDays(1).atTime(18,20),hakata,"하카타 숙소",TransportType.TRAIN,TransportType.TRAIN),MoveScenario.BALANCED);
+   var run=pl.plan(ctx);
+   System.out.println("D05 days="+days+" "+run.status()+" window "+ctx.windowStart(day)+"-"+ctx.windowEnd(day));
+   for(var d:run.draft().days())System.out.println("  "+d.date()+" "+d.stops().stream().map(x->x.placeId()+" "+x.startTime()+"+"+x.durationMinutes()+" "+x.note()).toList());
+   run.report().errors().forEach(e->System.out.println("  E "+e.code()+" "+e.message()));
+   run.report().warnings().forEach(e->System.out.println("  W "+e.code()+" "+e.message()));
+  }
+ }
+ /** D06: 15시에 여는 식당과 숙소 출발 시각, 대기 표시 */
+ static void waits(){
+  Place late=new Place("late","늦게여는식당","부산",PlaceCategory.FOOD,35.1251,129.0403,true,60,t("15:00"),t("23:00"),Set.of(),List.of(),"manual");
+  Place museum=new Place("museum","박물관","부산",PlaceCategory.CULTURE,35.1171,129.0403,true,60,t("09:00"),t("18:00"),Set.of(),List.of(),"manual");
+  var arr=List.of(museum,late);
+  var ctx=new PlanningContext(new TripRequest("부산",day,1,t("09:00"),t("21:00"),Pace.NORMAL,List.of(),""),provider(arr),Map.of(),new LinkedHashSet<>(List.of("museum","late")),
+    new TravelConstraints(day.atTime(8,0),day.atTime(22,0),station,"부산역",TransportType.TRAIN,TransportType.TRAIN,station,"부산역"),MoveScenario.BALANCED);
+  var run=pl.plan(ctx);
+  for(var d:run.draft().days())System.out.println("D06 "+d.stops().stream().map(x->x.placeId()+" "+x.startTime()+"+"+x.durationMinutes()+" "+x.note()).toList());
+  run.report().warnings().forEach(e->System.out.println("  W "+e.code()+" "+e.message()));
+  // 첫 장소만 늦게 시작: 숙소 대기와 출발 시각
+  var ctx2=new PlanningContext(new TripRequest("부산",day,1,t("09:00"),t("21:00"),Pace.NORMAL,List.of(),""),provider(List.of(late)),Map.of(),new LinkedHashSet<>(List.of("late")),
+    new TravelConstraints(day.atTime(8,0),day.atTime(22,0),station,"부산역",TransportType.TRAIN,TransportType.TRAIN,station,"부산역"),MoveScenario.BALANCED);
+  var run2=pl.plan(ctx2);
+  for(var d:run2.draft().days())System.out.println("D06b "+d.stops().stream().map(x->x.placeId()+" "+x.startTime()+"+"+x.durationMinutes()+" "+x.note()).toList());
+  run2.report().warnings().forEach(e->System.out.println("  W "+e.code()+" "+e.message()));
+ }
+ public static void main(String[] a){
+  if(a.length>0&&a[0].equals("d05")){nightView();waits();return;}
+  testNext();multi();compare();nightView();waits();}
 }

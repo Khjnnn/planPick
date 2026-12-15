@@ -215,15 +215,15 @@ public class BaselinePlanner {
             for (List<String> subset : combinations(ids, k)) {
                 if (budget[0]-- <= 0) {
                     search.cut = true;
-                    return best != null && better(best, routes, priority) ? best : routes;
+                    return best != null && better(ctx, best, routes, priority) ? best : routes;
                 }
                 Map<LocalDate, Schedule> built = build(ctx, routes.keySet(), subset, available, search);
-                if (built != null && (best == null || better(built, best, priority))) {
+                if (built != null && (best == null || better(ctx, built, best, priority))) {
                     best = built;
                 }
             }
             if (best != null) {
-                return better(best, routes, priority) ? best : routes;
+                return better(ctx, best, routes, priority) ? best : routes;
             }
         }
         return routes;
@@ -464,7 +464,7 @@ public class BaselinePlanner {
                 }
                 routes.put(entry.getKey(), day);
             }
-            return best == null || travel(routes) < travel(best) ? routes : best;
+            return best == null || cost(ctx, routes) < cost(ctx, best) ? routes : best;
         }
         String id = order.get(index);
         Set<List<String>> tried = new HashSet<>();
@@ -480,6 +480,15 @@ public class BaselinePlanner {
             group.removeLast();
         }
         return best;
+    }
+
+    /** 나눔 비교 비용. 야경을 낮에, 식당을 식사 시간 밖에 두는 날은 이동 시간보다 크게 불리하게 본다. */
+    private int cost(PlanningContext ctx, Map<LocalDate, Schedule> routes) {
+        int total = travel(routes);
+        for (Schedule day : routes.values()) {
+            total += SLOT_MISS_PENALTY * slotMisses(ctx, day);
+        }
+        return total;
     }
 
     /** 비어 있는 날끼리는 시간창이 같으면 결과도 같으므로 한 번만 시도한다. */
@@ -649,6 +658,15 @@ public class BaselinePlanner {
             }
         }
         return travel(a) < travel(b);
+    }
+
+    /** 같은 장소를 담았으면 식당·야경 시간대를 지킨 정도와 이동 시간으로 비교한다. */
+    private boolean better(PlanningContext ctx, Map<LocalDate, Schedule> a, Map<LocalDate, Schedule> b,
+                           List<String> priority) {
+        if (placedIds(a).equals(placedIds(b))) {
+            return cost(ctx, a) < cost(ctx, b);
+        }
+        return better(a, b, priority);
     }
 
     private static Set<String> placedIds(Map<LocalDate, Schedule> routes) {
@@ -841,7 +859,7 @@ public class BaselinePlanner {
     private Schedule preferSlots(PlanningContext ctx, Schedule route) {
         for (Visit visit : route.visits()) {
             if (visit.place().category() == PlaceCategory.FOOD) {
-                route = prefer(ctx, route, visit, List.of(Slot.LUNCH, Slot.DINNER));
+                route = prefer(ctx, route, visit, MEALS);
             } else if (visit.place().category() == PlaceCategory.NIGHTVIEW) {
                 route = prefer(ctx, route, visit, List.of(Slot.EVENING));
             }
@@ -854,16 +872,32 @@ public class BaselinePlanner {
     private static List<Slot> preferredSlots(Place p) {
         return switch (p.category()) {
             case NIGHTVIEW -> List.of(Slot.EVENING);
-            case FOOD -> List.of(Slot.LUNCH, Slot.DINNER);
+            case FOOD -> MEALS;
             default -> List.of();
         };
+    }
+
+    /** 선호 시각(점심 11:30, 저녁 18:00)을 먼저, 안 되면 허용 범위의 이른 시각(11:00, 17:30)을 본다. */
+    private static final List<Slot> MEALS = List.of(Slot.LUNCH, Slot.DINNER, Slot.LUNCH_EARLY, Slot.DINNER_EARLY);
+
+    /** 이 날 일정에서 식당·야경을 원하는 시간대에 두지 못한 수. 여러 날 나눔을 고를 때 이동 시간보다 먼저 본다. */
+    private int slotMisses(PlanningContext ctx, Schedule day) {
+        Schedule arranged = preferSlots(ctx, day);
+        int misses = 0;
+        for (Visit visit : arranged.visits()) {
+            List<Slot> wanted = preferredSlots(visit.place());
+            if (!wanted.isEmpty() && !wanted.contains(visit.slot())) {
+                misses++;
+            }
+        }
+        return misses;
     }
 
     private Schedule prefer(PlanningContext ctx, Schedule day, Visit visit, List<Slot> options) {
         List<Visit> others = new ArrayList<>(day.visits());
         others.remove(visit);
         for (Slot slot : options) {
-            if (slot != Slot.EVENING && others.stream().anyMatch(v -> v.slot() == slot)) {
+            if (slot != Slot.EVENING && others.stream().anyMatch(v -> v.slot().label.equals(slot.label))) {
                 continue;
             }
             Schedule candidate = insert(ctx, day.date(), others, new Visit(visit.place(), slot));
@@ -1006,6 +1040,8 @@ public class BaselinePlanner {
         ANY(0, 24 * 60, ""),
         LUNCH(11 * 60 + 30, 14 * 60, "점심"),
         DINNER(18 * 60, 20 * 60 + 30, "저녁"),
+        LUNCH_EARLY(11 * 60, 14 * 60, "점심"),
+        DINNER_EARLY(17 * 60 + 30, 20 * 60 + 30, "저녁"),
         EVENING(17 * 60 + 30, 24 * 60, "저녁 전망");
 
         final int from;
