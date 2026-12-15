@@ -657,10 +657,16 @@ $('manualForm').onsubmit=e=>{
   e.preventDefault();
   const data={name:val('placeName'),category:val('category'),minutes:$('stay').disabled?resolving.minutes:+val('stay'),indoor:$('indoor').checked,
     lat:+val('placeLat'),lon:+val('placeLon'),candidateId:resolving?.id||null,
-    address:(placeAddress||resolving?.areaHint||'').slice(0,300),editLocation:!!resolving?.placeId};
+    address:(placeAddress||keptAddress(resolving,+val('placeLat'),+val('placeLon'))).slice(0,300),editLocation:!!resolving?.placeId};
   data.needsReview=!!unconfirmedOptions.length && !data.editLocation;
   savePin(data,unconfirmedOptions);
 };
+// 핀만 옮길 때 기존 주소는 같은 건물(60m 이내)일 때만 이어 쓴다. 멀리 옮기면 비워 두고 '위치 확인 필요'로 남긴다.
+function keptAddress(c,lat,lon){
+  if(!c?.areaHint) return '';
+  if(!c.placeId) return c.areaHint;
+  return distanceTo(c,{lat,lon})<=0.06?c.areaHint:'';
+}
 $('placeLat').onchange=$('placeLon').onchange=()=>{unconfirmedOptions=[];placeAddress='';$('placeAccuracy').textContent='';drawPin(true);};
 
 // 일정과 이동

@@ -60,12 +60,20 @@ function mapReference(c){
 function distanceLabel(km) {
   return km<1?Math.round(km*1000)+'m':km.toFixed(1)+'km';
 }
+// 원문 주소(hint)는 고른 결과가 같은 주소를 덜 자세히 적었을 때만 유지한다(번지·층·호 보존).
+// 다른 동네의 주소를 골랐다면 더 짧더라도 새 주소를 쓴다.
+const compactAddress=a=>(a||'').replace(/^(대한민국|Republic of Korea|日本)\s*/,'').replace(/[\s,·]/g,'').toLowerCase();
+function sameAddressBase(hint,address){
+  const h=compactAddress(hint), a=compactAddress(address);
+  return !!a && (h.startsWith(a) || a.startsWith(h));
+}
 function locationAddress(c,point){
   const hint=c?.areaHint||'', address=point?.address||'';
-  if((point?.source?.startsWith('Geolonia')||point?.source==='Google Maps'&&/\d/.test(hint))&&hint) return hint;
-  // 도로 중심이나 동 이름만 반환된 경우 원문의 번지·층수를 보존한다.
-  return hint && /\d/.test(hint) && (!/\d/.test(address)||point?.approximate||address.length<hint.length)
-    ? hint : address||hint;
+  if(!hint) return address;
+  if(!address) return hint;
+  if((point?.source?.startsWith('Geolonia')||point?.approximate||point?.source==='Google Maps')&&/\d/.test(hint)
+    && addressGroup(hint)===addressGroup(address)) return hint;
+  return /\d/.test(hint)&&sameAddressBase(hint,address)&&hint.length>address.length?hint:address;
 }
 function addressGroup(address){
   if(!address) return '';

@@ -505,20 +505,31 @@ public class TripService {
             }
             boolean addToAuto = !editing && !input.candidateOnly() && input.dayNo() == null;
             boolean selected = addToAuto || previous != null && previous.selected();
-            Candidate result = choice(pin, targetId, input.address()).withSelected(selected);
+            // 핀만 멀리 옮기면 예전 주소는 새 좌표를 설명하지 못한다. 같은 건물 안의 미세 조정(60m 이내)은
+            // 층·호까지 적힌 기존 주소를 그대로 둔다. 새 주소가 없으면 '위치 확인 필요'로 남긴다.
+            String address = input.address() == null ? "" : input.address().strip();
+            boolean moved = editing && Distance.km(Destination.point(source.lat(), source.lon()), pin.point()) > MOVE_KEEPS_ADDRESS_KM;
+            if (moved && address.equals(source.areaHint())) address = "";
+            boolean review = input.needsReview() || moved && address.isBlank();
+            Candidate result = choice(pin, targetId, address).withSelected(selected);
             if (previous != null) result = result.withSourcesFrom(previous);
             if (source != null && source != previous) result = result.withSourcesFrom(source);
+            // 출처 정보는 이어 받되, 멀리 옮긴 핀에 예전 주소가 다시 붙지 않게 한다.
+            if (moved && address.isBlank()) result = result.withAreaHint("");
 
             if ((addToAuto && (previous == null || !previous.selected())) || (changed && selected)) s.invalidatePlan();
             else s.revision++;
             s.places.save(pin);
             if (source != null && !targetId.equals(source.id())) s.candidates.remove(source.id());
             s.candidates.put(targetId, result);
-            retainLocation(s, source, targetId, pin, input.needsReview(), alternatives);
+            retainLocation(s, source, targetId, pin, review, alternatives);
             if (preview != null) s.manual = new Views.ManualDraft(List.copyOf(draft), planView(s, preview));
             return view(s);
         }
     }
+
+    /** 위치 수정에서 이 거리 안의 이동은 같은 건물로 보고 기존 주소를 유지한다. */
+    static final double MOVE_KEEPS_ADDRESS_KM = 0.06;
 
     /** 일정표에서 바로 보이도록 브레이크타임·라스트오더를 메모에 덧붙인다. */
     static String withHoursNote(String note, Place p) {
@@ -1061,7 +1072,10 @@ public class TripService {
         if (c == null) return "";
         var details = new ArrayList<String>();
         Views.Lookup located = s.locations.get(c.id());
-        if (located != null && located.status().equals("CHECK")) details.add("위치 확인 필요");
+        if (located != null && located.status().equals("CHECK")) {
+            details.add(c.areaHint().isBlank() && located.matches().isEmpty()
+                    ? "위치 확인 필요 · 지도에서 고른 좌표라 주소가 없어요" : "위치 확인 필요");
+        }
         if (!c.areaHint().isBlank()) details.add(c.areaHint());
         else if (located != null && located.status().equals("FOUND")) {
             String address = located.matches().getFirst().address();

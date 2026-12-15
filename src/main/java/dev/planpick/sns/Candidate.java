@@ -52,6 +52,11 @@ public record Candidate(
                 feature.isBlank() ? other.feature : feature, tip.isBlank() ? other.tip : tip, minutes);
     }
 
+    public Candidate withAreaHint(String hint) {
+        return new Candidate(id, name, category, placeId, lat, lon, reason, quote, stance, sources, mentions, selected,
+                hint == null ? "" : hint, feature, tip, minutes);
+    }
+
     public record SourceRef(String url, String platform, String title, String mapUrl) {
     }
 }
