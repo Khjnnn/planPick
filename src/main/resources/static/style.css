@@ -329,3 +329,9 @@ footer{flex-wrap:wrap}
 .rank{display:inline-grid;place-items:center;min-width:22px;height:22px;border-radius:11px;background:var(--light);color:#174ebf;font-size:12px}
 .rankButtons{display:flex;gap:2px;flex:none}
 .rankButtons button{min-width:32px}
+
+.zeroHelp{margin-top:8px;padding:10px;border:1px dashed #b9c3d6;border-radius:8px}
+.zeroHelp .example{white-space:pre-wrap;background:#f5f7fb;padding:8px;border-radius:6px;margin:6px 0}
+.lineCandidates{list-style:none;padding:0;margin:6px 0;display:grid;gap:6px}
+.lineCandidates li{display:flex;gap:6px}
+.lineCandidates input{flex:1;min-width:0}

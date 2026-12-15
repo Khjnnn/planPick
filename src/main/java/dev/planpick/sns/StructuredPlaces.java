@@ -46,6 +46,7 @@ public final class StructuredPlaces {
                     + "프롤로그|에필로그|엔딩|마무리|예고|예고편|하이라이트|구독|광고|협찬|이동|도착|출발|"
                     + "숙소|호텔|객실|(?:스위트|디럭스|싱글|더블|패밀리|트윈|스탠다드)?룸(?:투어)?|체크인|체크아웃|수영장|조식|아침|점심|저녁|야식|"
                     + "맛집|식당|카페|메뉴|가격|주차|추천|후기|총평|리뷰|쇼핑|관광|산책|"
+                    + "영상제목|제목|설명|영상설명|본문|자막|댓글|더보기|고정댓글|정보|위치정보|title|description|caption|"
                     + "서울|부산|대구|인천|광주|대전|울산|세종|경주|전주|여수|강릉|속초|제주도?|도쿄|오사카)");
     private static final Pattern FOOD = Pattern.compile(
             "맛집|식당|식품|레스토랑|주점|츠케멘|카이센동|야키니쿠|모츠나베|이자카야|우나기|오마카세|돈카츠|돈카스|카츠동|규카츠|우동|야키토리|국밥|곰탕|설렁탕|탕집|갈비|갈치|고기|구이|횟집|회관|수산|"
@@ -80,6 +81,7 @@ public final class StructuredPlaces {
     private static final Pattern JP_LOCALITY = Pattern.compile(
             "^(?:[\\p{IsHan}\\p{IsKatakana}ー]{1,6}[都道府県])?[\\p{IsHan}\\p{IsKatakana}ー]{1,8}[市区町郡]"
                     + "(?:[\\p{IsHan}\\p{IsKatakana}ー]{1,6}[区町村])?[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}ー0-9０-９]{0,10}$");
+    private static final Pattern ROAD = Pattern.compile("[가-힣0-9]{1,12}(?:대로|로|길)(?:\\d{1,3}번?길)?");
     private static final Pattern KR_ADMIN = Pattern.compile("[가-힣]{1,7}(?:특별자치시|특별자치도|특별시|광역시|도|시|군|구|동|읍|면|리|가)");
 
     static boolean looksLikeLocality(String value) {
@@ -89,8 +91,11 @@ public final class StructuredPlaces {
         String[] tokens = v.split(" ");
         if (tokens.length < 2 || tokens.length > 5) return false;
         int admin = 0;
-        for (String t : tokens) {
+        for (int i = 0; i < tokens.length; i++) {
+            String t = tokens[i];
             if (KR_ADMIN.matcher(t).matches() || AreaNames.isArea(t)) admin++;
+            // 번지 없는 도로명("부산 수영구 광안해변로")도 행정구역 뒤 마지막 낱말이면 주소 힌트다.
+            else if (i == tokens.length - 1 && admin >= 1 && ROAD.matcher(t).matches()) admin++;
             else return false;
         }
         return admin >= 2;
@@ -104,7 +109,9 @@ public final class StructuredPlaces {
         // 자막은 별도 시간 정보로만 합친다. 본문의 마지막 장소가 나머지 영상 전체를 가져가지 않게 한다.
         String body = text.captions().isEmpty() ? text.text() : text.text().split("\\n\\[자막]\\n", 2)[0];
         List<String> lines = body.lines().flatMap(StructuredPlaces::splitInlineFields)
+                .flatMap(StructuredPlaces::splitPipes)
                 .flatMap(StructuredPlaces::splitNameAddress)
+                .flatMap(StructuredPlaces::splitNameDescription)
                 .map(s -> s.strip().replaceFirst("^[-•∙・]\\s+", "")).filter(s -> !s.isBlank()).toList();
         List<Heading> headings = headings(lines);
         var chapterTimes = new TreeMap<Integer, Heading>();
@@ -123,7 +130,8 @@ public final class StructuredPlaces {
             int end = i + 1 == headings.size() ? lines.size() : headings.get(i + 1).index();
             List<String> details = new ArrayList<>(lines.subList(heading.index() + 1, end));
             details.addAll(remarks.getOrDefault(heading, List.of()));
-            if (heading.second() >= 0 && store != null && details.isEmpty() && menuOf(store.name, heading.name(), inMenuRun)) {
+            if (heading.second() >= 0 && store != null && details.isEmpty()
+                    && (menuOf(store.name, heading.name(), inMenuRun) || menuChapter(store, heading.name()))) {
                 // 같은 가게 챕터 뒤에 메뉴 이름만 적은 챕터는 장소가 아니라 그 가게의 메뉴다.
                 addMenu(store, heading.name().strip() + "(" + heading.time() + ")");
                 inMenuRun = true;
@@ -132,7 +140,8 @@ public final class StructuredPlaces {
             // 한 가게만 소개하는 릴스는 본문 끝에 상호와 주소를 붙이는 경우가 많다.
             if (headings.size() == 1 && heading.second() < 0) details.addAll(lines.subList(0, heading.index()));
             Item item = readSection(places, heading, lines.get(heading.index()), details, text.title());
-            store = item != null && "FOOD".equals(item.category) && heading.second() >= 0 ? item : null;
+            store = item != null && ("FOOD".equals(item.category) || "CAFE".equals(item.category))
+                    && heading.second() >= 0 ? item : null;
             inMenuRun = false;
         }
         for (Item item : found.places) {
@@ -148,6 +157,15 @@ public final class StructuredPlaces {
                 String key = NameMatcher.normalize(line);
                 var matches = places.entrySet().stream().filter(e -> key.contains(e.getKey())).limit(2).toList();
                 if (matches.size() == 1) PlaceHighlights.summarize(matches.getFirst().getValue(), List.of(line));
+            }
+        }
+        if (headings.isEmpty() && places.isEmpty()) {
+            for (String name : proseNames(body)) {
+                Item item = add(places, name, "", "글에 '○○에서'로 나온 이름 · 장소인지 확인 필요", name, text.title(), "");
+                if (item != null) {
+                    List<String> about = body.lines().filter(l -> l.contains(name) && l.length() <= 300).toList();
+                    if (!about.isEmpty()) item.quote = about.getFirst().length() <= 40 ? about.getFirst() : name;
+                }
             }
         }
         ExtractedPlaces result = new ExtractedPlaces();
@@ -172,6 +190,119 @@ public final class StructuredPlaces {
         }
         parts.add(line.substring(from));
         return parts.stream();
+    }
+
+    // 상호처럼 보이는 짧은 줄. 문장·안내·가격·시간·해시태그가 아니어야 한다.
+    private static final Pattern NOT_NAME = Pattern.compile(
+            "(?iu)[.!?。！？]$|(?:다|요|죠|네요|니다|세요|어요|해요|했다|었다)$|[은는이가을를도]\\s*$|가능|불가|필수|주의|웨이팅|예약|대기|주차"
+                    + "|꿀팁|^팁|시간|https?://|#|[:：]|\\d{1,2}:\\d{2}|\\d[\\d,]*\\s*(?:원|엔|円|₩|¥)|에서|으로|하고|그리고");
+    private static final Pattern PLACE_WORD = Pattern.compile(
+            "(?iu)카페|커피|식당|베이커리|제과|분식|김밥|국밥|횟집|포차|주점|이자카야|가든|회관|반점|본점|[가-힣]점$|해수욕장|공원|시장"
+                    + "|미술관|박물관|전망대|타워|cafe|coffee|restaurant|bakery|食堂|店|カフェ");
+    private static final Pattern MONEY = Pattern.compile("\\d[\\d,.]*\\s*(?:원|엔|円|₩|¥|달러|위안)|^[₩¥$]\\s*\\d");
+    private static final Pattern DESC_SEP = Pattern.compile("^(.{2,40}?)\\s+[–—]\\s+(.{2,120})$|^(.{2,40}?)\\s+-\\s+(.{2,120})$");
+    private static final Pattern TIP_WORDS = Pattern.compile(
+            "추천|맛집|명소|꿀팁|좋아요|좋음|필수|예약|창가|뷰|야경|일몰|노을|해질녘|웨이팅|주차|분위기|포토|사진");
+
+    /** 상호처럼 보이는 짧은 줄인지. 장소인지는 주변 근거(주소·지도·목록)와 함께 판단한다. */
+    static boolean nameLike(String text) {
+        if (text == null) return false;
+        String v = text.strip().replaceFirst("^[\\p{So}\\p{Sk}\\uFE0F\\s]+", "");
+        if (v.length() < 2 || v.length() > 25 || v.split("\\s+").length > 4 || !v.matches(".*\\p{L}.*")) return false;
+        if (NOT_NAME.matcher(v).find() || ADDRESS.matcher(" " + v).find() || looksLikeLocality(v)
+                || JP_ADDRESS.matcher(v).matches() || HOURS.matcher(v).matches() || PlaceHighlights.isHintLabel(v)
+                || PROMPT.matcher(v).find() || BRACKETED.matcher(v).matches()) return false;
+        String key = NameMatcher.normalize(v);
+        return key.length() >= 2 && !GENERIC.matcher(key).matches();
+    }
+
+    /** 이 줄이 속한 번호 목록에서 이름처럼 보이는 항목 수. */
+    private static int numberedNames(List<String> lines, int index) {
+        int from = index, to = index;
+        while (from > 0 && lines.get(from - 1).matches("^\\d{1,2}[.)、．].*")) from--;
+        while (to + 1 < lines.size() && lines.get(to + 1).matches("^\\d{1,2}[.)、．].*")) to++;
+        int names = 0;
+        for (int i = from; i <= to; i++) {
+            Matcher m = NUMBERED.matcher(lines.get(i));
+            if (!m.matches()) continue;
+            if (!nameLike(LABEL.matcher(m.group(1)).replaceFirst(""))) return 0;
+            names++;
+        }
+        return names;
+    }
+
+    /** 바로 다음 줄이 주소(📍·주소: 표시 또는 주소 형태)인지. */
+    private static boolean nextIsAddress(List<String> lines, int index) {
+        if (index + 1 >= lines.size()) return false;
+        String next = lines.get(index + 1).strip();
+        String value = LABEL.matcher(next).replaceFirst("");
+        return ADDRESS_LABEL.matcher(next).matches() || ADDRESS.matcher(" " + value).find() && value.length() <= 120
+                || looksLikeLocality(value) || JP_ADDRESS.matcher(value).matches() || ROMAN_ADDRESS.matcher(value).find();
+    }
+
+    /**
+     * "상호 | 주소 | 가격"처럼 세로선으로 나눈 한 줄을 항목별 줄로 나눈다. 오른쪽 조각이 주소나 가격일 때만 나누고,
+     * 가격은 가격 줄로 표시해 검색어에 섞이지 않게 한다.
+     */
+    static java.util.stream.Stream<String> splitPipes(String line) {
+        if (line.length() > 300 || !line.matches(".*\\s[|｜]\\s.*")) return java.util.stream.Stream.of(line);
+        String[] parts = line.split("\\s+[|｜]\\s+");
+        boolean useful = false;
+        for (int i = 1; i < parts.length; i++) {
+            String p = parts[i].strip();
+            if (MONEY.matcher(p).find() && p.length() <= 30 || ADDRESS.matcher(" " + p).find() || looksLikeLocality(p)
+                    || JP_ADDRESS.matcher(p).matches() || ROMAN_ADDRESS.matcher(p).find()) useful = true;
+        }
+        if (!useful) return java.util.stream.Stream.of(line);
+        List<String> out = new ArrayList<>();
+        out.add(parts[0]);
+        for (int i = 1; i < parts.length; i++) {
+            String p = parts[i].strip();
+            out.add(MONEY.matcher(p).find() && p.length() <= 30 && !ADDRESS.matcher(" " + p).find() ? "💰 " + p : p);
+        }
+        return out.stream();
+    }
+
+    /**
+     * "상호 — 설명" 한 줄을 상호 줄과 설명 줄로 나눈다. 왼쪽이 상호처럼 보이고 상호 표시어가 있거나 번호·표시 기호가
+     * 붙은 줄일 때만 나눈다. 가격이 있으면 메뉴, 방문 팁 낱말이 있으면 팁, 나머지는 특징으로 붙인다.
+     */
+    static java.util.stream.Stream<String> splitNameDescription(String line) {
+        String text = line.strip();
+        if (text.length() > 200) return java.util.stream.Stream.of(line);
+        Matcher m = DESC_SEP.matcher(text);
+        if (!m.matches()) return java.util.stream.Stream.of(line);
+        String left = m.group(1) != null ? m.group(1) : m.group(3);
+        String right = (m.group(2) != null ? m.group(2) : m.group(4)).strip();
+        Matcher numbered = NUMBERED.matcher(left);
+        boolean marked = numbered.matches() || LABEL.matcher(left).find();
+        String name = numbered.matches() ? numbered.group(1) : left;
+        name = LABEL.matcher(name).replaceFirst("").strip();
+        if (!nameLike(name) || !marked && !PLACE_WORD.matcher(name).find() || TIME_RANGE.matcher(text).matches()
+                || ADDRESS.matcher(" " + right).find() || looksLikeLocality(right)) {
+            return java.util.stream.Stream.of(line);
+        }
+        String detail = MONEY.matcher(right).find() ? "메뉴: " + right
+                : TIP_WORDS.matcher(right).find() ? "팁: " + right : "특징: " + right;
+        return java.util.stream.Stream.of("📍 " + name, detail);
+    }
+
+    // 산문 속 "○○에서" 상호. 표시 기호가 하나도 없는 글에서만 쓰고, 모두 '확인 필요'로 둔다.
+    private static final Pattern PROSE_PLACE = Pattern.compile(
+            "(?<![\\p{L}\\p{N}])([가-힣A-Za-z][가-힣A-Za-z0-9]{1,14}?(?:커피|카페|식당|베이커리|제과|분식|김밥|국밥|횟집|포차|주점|가든|회관|반점|본점|이네|네집|집|당|옥|관))"
+                    + "(?:에서|에 가서|에 들러|에 들렀|에 갔)");
+
+    static List<String> proseNames(String text) {
+        List<String> names = new ArrayList<>();
+        Matcher m = PROSE_PLACE.matcher(text == null ? "" : text);
+        while (m.find() && names.size() < 20) {
+            String name = m.group(1);
+            String key = NameMatcher.normalize(name);
+            if (GENERIC.matcher(key).matches() || AreaNames.isArea(name) || names.contains(name)
+                    || name.matches("(?:우리|저희|친구|동생|언니|오빠|누나|형|엄마|아빠|할머니|이모|삼촌)(?:네|집)")) continue;
+            names.add(name);
+        }
+        return names;
     }
 
     // 로마자로 적은 한국·일본 주소: "12 Insadong-gil", "Jongno-gu", "Chuo-ku".
@@ -199,7 +330,11 @@ public final class StructuredPlaces {
     private static final Pattern BRACKETED = Pattern.compile("^[\\[【「『]\\s*([^\\]】」』]{1,50}?)\\s*[\\]】」』]$");
 
     /** 인트로, 객실 등 후보에서 제외한 챕터도 인접 장소의 자막 경계로 유지한다. */
-    private record Heading(int index, String name, String time, int second) {}
+    private record Heading(int index, String name, String time, int second, boolean listOnly) {
+        Heading(int index, String name, String time, int second) {
+            this(index, name, time, second, false);
+        }
+    }
 
     private static List<Heading> headings(List<String> lines) {
         List<Heading> headings = new ArrayList<>();
@@ -218,10 +353,18 @@ public final class StructuredPlaces {
             Matcher label = LABEL.matcher(line);
             Matcher number = NUMBERED.matcher(line);
             String name;
+            boolean listOnly = false;
             if (number.matches()) {
                 // 일반 숫자 목록은 주소나 메뉴 등 장소임을 보여 주는 근거가 있을 때만 채택한다.
-                if (line.matches("^\\d{1,2}[.)、．].*") && !nearLocation(lines, i)) continue;
                 name = LABEL.matcher(number.group(1)).replaceFirst("");
+                if (line.matches("^\\d{1,2}[.)、．].*") && !nearLocation(lines, i)) {
+                    // 근거 없는 번호 목록은 이름처럼 보이는 항목이 둘 이상 이어질 때만 '확인 필요' 후보로 둔다.
+                    if (!nameLike(name) || numberedNames(lines, i) < 2) continue;
+                    listOnly = true;
+                } else if (!nearLocation(lines, i) && !nameLike(name)) {
+                    // ①·1️⃣ 목록이라도 "정말 좋았어요" 같은 문장은 상호가 아니다.
+                    continue;
+                }
             } else if (label.find()) {
                 name = label.replaceFirst("");
             } else {
@@ -230,12 +373,13 @@ public final class StructuredPlaces {
                         && !emoji.group(1).matches("^[^:：]{1,12}[:：].*")) name = emoji.group(1).strip();
                 else if (boxed.matches() && nearLocation(lines, i)) name = boxed.group(1).strip();
                 else if (bracketed.matches() && nearLocation(lines, i)) name = bracketed.group(1).strip();
+                else if (nameLike(line) && nextIsAddress(lines, i)) name = line.strip();
                 else continue;
             }
             if (!PROMPT.matcher(name).find() && !ADDRESS_LABEL.matcher(name).matches() && !ADDRESS.matcher(name).find()
                     && !looksLikeLocality(name) && !JP_ADDRESS.matcher(name).matches()
                     && !HOURS.matcher(name).matches() && !PlaceHighlights.isHintLabel(name)) {
-                headings.add(new Heading(i, name, "", -1));
+                headings.add(new Heading(i, name, "", -1, listOnly));
             }
         }
         return headings;
@@ -305,6 +449,25 @@ public final class StructuredPlaces {
                 && !base.equals(dish);
     }
 
+    // 메뉴 이름에 흔히 붙는 꾸밈말. "양념갈비", "비빔칼국수", "감자국수"처럼 꾸밈말과 음식 이름만으로 된 챕터를 가린다.
+    private static final Pattern MENU_ONLY = Pattern.compile(
+            "^(?:양념|비빔|물|감자|해물|들깨|바지락|김치|된장|차돌|돼지|소|생|숯불|매운|얼큰|수제|한우|닭|고기|새우|전복|굴|장어|"
+                    + "고등어|갈치|해산물|모둠|모듬|특|곱창|막창|크림|토마토|로제|치즈)"
+                    + "(?:칼국수|수제비|막국수|국수|냉면|밀면|국밥|떡볶이|김밥|비빔밥|덮밥|라멘|우동|돈까스|돈가스|짬뽕|만두|전골|찌개|"
+                    + "빙수|파전|전|초밥|회|구이|갈비|보쌈|족발|수육|해장국|곰탕|탕|국|죽|파스타|피자|리조또|버거)$");
+    private static final Pattern DRINK = Pattern.compile(
+            "(?:아인슈페너|라떼|아메리카노|에스프레소|커피|에이드|스무디|케이크|크로플|휘낭시에|스콘|빙수|말차|쿠키|타르트|마카롱|"
+                    + "푸딩|와플|크루아상|소금빵|베이글|밀크티|티)$");
+
+    /** 가게 챕터 바로 뒤에 꾸밈말+음식 이름, 또는 카페 뒤에 음료·디저트 이름만 적은 챕터는 그 가게의 메뉴다. */
+    static boolean menuChapter(Item store, String chapter) {
+        String dish = chapter == null ? "" : chapter.strip();
+        if (!dish.matches("\\p{IsHangul}{2,12}") || STORE_WORD.matcher(dish).find() || PLACE_WORD.matcher(dish).find()
+                || HOTEL.matcher(dish).find()) return false;
+        if ("CAFE".equals(store.category)) return DRINK.matcher(dish).find();
+        return MENU_ONLY.matcher(dish).matches() && (store.name.contains(" ") || STORE_WORD.matcher(store.name).find());
+    }
+
     private static void addMenu(Item store, String dish) {
         String feature = store.feature == null ? "" : store.feature;
         if (feature.contains(dish.replaceFirst("\\(.*$", ""))) return;
@@ -319,7 +482,9 @@ public final class StructuredPlaces {
         String dish = "";
         String local = "";
         Matcher localName = LOCAL_NAME.matcher(name);
-        if (localName.matches() && LOCAL_STORE.matcher(localName.group(2)).find()) {
+        if (localName.matches() && (LOCAL_STORE.matcher(localName.group(2)).find()
+                || localName.group(1).matches(".*\\p{IsHangul}.*") && localName.group(2).strip().length() <= 16
+                && !FOOD.matcher(localName.group(2)).find())) {
             name = localName.group(1).strip();
             local = localName.group(2).strip();
         }
@@ -382,6 +547,10 @@ public final class StructuredPlaces {
         if (!review.isBlank()) reason = reason.equals("본문에 표시된 장소") ? review : reason + " · " + review;
         Item item = add(places, name, address, reason, quote, title, map);
         if (item == null) return null;
+        if (heading.listOnly() && PlaceCategory.ATTRACTION.name().equals(item.category) && address.isEmpty()
+                && !item.reason.contains("확인 필요")) {
+            item.reason += " · 목록에 이름만 있어 장소인지 확인 필요";
+        }
         if (dish.isBlank() && heading.second() >= 0 && "FOOD".equals(item.category)) {
             String cuisine = name.split(" ", 2)[0];
             if (cuisine.matches("츠케멘|라멘|야키니쿠|모츠나베|야키토리|우동|스시|오마카세|돈카츠|규카츠")) dish = cuisine;
@@ -416,7 +585,9 @@ public final class StructuredPlaces {
         if (HOTEL.matcher(key).find()) {
             reason += " · 숙박시설";
         }
-        if (DESCRIPTIVE.matcher(key).matches()) {
+        if (MENU_ONLY.matcher(key).matches()) {
+            reason += " · 가게 이름이 아니라 메뉴 이름일 수 있어 확인 필요";
+        } else if (DESCRIPTIVE.matcher(key).matches()) {
             // "거대돼지국밥"처럼 음식 설명만 있는 챕터 제목은 가게 이름인지 원문만으로 알 수 없다.
             reason += " · 가게 이름이 아니라 음식 설명일 수 있어 확인 필요";
         }

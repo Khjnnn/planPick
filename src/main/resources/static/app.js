@@ -463,7 +463,7 @@ function renderChoices() {
   renderSearchResults();
   $('sources').innerHTML=[...trip.sources].reverse().map(s=>`<p><strong>${esc(s.title||s.url||'입력한 글')}</strong> · 후보 ${s.found}곳
     ${s.note?'<br>'+esc(s.note):''} ${s.error?'<br>'+esc(s.error):''}
-    ${!s.found&&!s.error?'장소 이름을 찾지 못했어요. 본문을 붙여넣거나 장소 찾기에서 검색하세요.':''}</p>`).join('');
+    ${!s.found&&!s.error?'장소 이름을 찾지 못했어요. 붙여넣은 글은 그대로 두었어요.':''}</p>`).join('')+zeroHelp();
   renderCandidates();
   if(manualMode) return renderEditor();
   $('picked').innerHTML=`<h3>${esc(trip.request.city)} · ${trip.request.days}일</h3>
@@ -552,6 +552,41 @@ async function showPlaces() {
 $('nearby').onclick=nearbyPlaces;
 $('cancelResolve').onclick=resetManual;
 $('searchForm').onsubmit=e=>{e.preventDefault();search().catch(e=>message(e.message));};
+// 글에서 장소를 하나도 못 찾았을 때: 원문은 그대로 두고, 형식 예시·줄별 후보 만들기·직접 검색 길을 보여 준다.
+const SOURCE_EXAMPLE='📍 상호\n주소: 시 구 도로명 번지\n팁: 방문 팁';
+function zeroHelp(){
+  const last=trip.sources.at(-1);
+  const text=$('pasted')?.value||'';
+  if(!last||last.found||last.error||!text.trim()) return '';
+  const lines=[...new Set(text.split(/\n/).map(l=>l.replace(/^\s*(?:\d{1,2}[.)]|[-•·▶■□●◆★☆📍📌🚩]|\[\d{1,2}:\d{2}\])\s*/u,'').trim())
+    .filter(l=>l.length>=2&&l.length<=40&&!/^https?:\/\//.test(l)))].slice(0,12);
+  return `<div class="zeroHelp" id="zeroHelp"><p class="hint">상호 앞에 📍를 붙이고 주소와 팁을 다음 줄에 적으면 더 잘 찾아요.</p>
+    <pre class="example">${esc(SOURCE_EXAMPLE)}</pre>
+    <div class="actions"><button type="button" class="outline" id="useExample">예시 형식 넣기</button>
+    <button type="button" class="plain" data-jump="searchBox">장소 찾기에서 직접 추가</button></div>
+    ${lines.length?`<p class="hint">줄마다 상호만 남기고 고친 뒤 후보로 넣을 수 있어요.</p><ul class="lineCandidates">${lines.map((l,i)=>`<li>
+      <input id="line${i}" value="${esc(l)}" maxlength="60" aria-label="${i+1}번째 줄 후보 이름">
+      <button type="button" class="outline" data-line="${i}">후보로 넣기</button></li>`).join('')}</ul>`:''}</div>`;
+}
+$('sources').addEventListener('click',e=>{
+  const b=e.target.closest('button');
+  if(!b) return;
+  if(b.id==='useExample'){
+    const box=$('pasted');
+    box.value=(box.value.trim()?box.value.trim()+'\n\n':'')+SOURCE_EXAMPLE;
+    box.focus();
+    return;
+  }
+  if(b.dataset.jump) return jumpTo(b.dataset.jump);
+  if(b.dataset.line!==undefined){
+    const name=$('line'+b.dataset.line).value.trim();
+    if(name.length<2) return message('후보로 넣을 이름을 두 글자 이상 입력해 주세요.');
+    run('후보를 만들고 있어요',async()=>{
+      trip=await api(url('/sources'),'POST',{url:'',pastedText:'📍 '+name});
+      renderChoices();
+    });
+  }
+});
 $('sourceForm').onsubmit=e=>{
   e.preventDefault();
   if(!val('url')&&!val('pasted')) return message('링크나 본문을 입력해 주세요.');
