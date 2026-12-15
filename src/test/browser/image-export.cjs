@@ -81,7 +81,7 @@ const path = require('node:path');
     for (const [name, category, lat, lon, address, dayNo] of [
       ['여름식당', 'FOOD', 35.1601, 129.1634, '부산 해운대구 달빛길 12 2층', 1],
       ['푸른바다미술관', 'CULTURE', 35.1582, 129.1551, '부산 해운대구 푸른길 21', 1],
-      ['새봄카페', 'FOOD', 35.1557, 129.1497, '부산 해운대구 새봄길 22', 2]
+      ['새봄카페', 'FOOD', 35.1557, 129.1497, '부산광역시 해운대구 우동 새봄길 22 해운대센텀하이브리드오피스텔 B동 1층 102호 (주차는 건물 뒤편 공영주차장 이용)', 2]
     ]) {
       const res = await p.request.post(api + '/places', { data: { name, category, lat, lon, address, minutes: 45, indoor: true, candidateOnly: true, dayNo } });
       assert(res.ok(), name + ' 등록 실패 ' + res.status() + ' ' + (await res.text()).slice(0, 180));
@@ -95,6 +95,26 @@ const path = require('node:path');
     assert.equal(await p.locator('#picked li').count(), 2);
     await click('#generate');
     await checkClosed();
+    await p.evaluate(() => {
+      window.savedSheets = [];
+      const serialize = XMLSerializer.prototype.serializeToString;
+      XMLSerializer.prototype.serializeToString = function(node) {
+        const xml = serialize.call(this, node);
+        if (node.classList?.contains('sheet')) { window.savedSheet = xml; window.savedSheets.push(xml); }
+        return xml;
+      };
+    });
+    // 화면에는 조작 안내가 있어도 이미지에는 사실만 남아야 한다.
+    const screenAction = /아래 후보|직접 넣|순서를 바꿀|선택을 해제|일정 편집/;
+    const shownActions = await p.evaluate(src => {
+      const re = new RegExp(src);
+      return [...document.querySelectorAll('#panel .notice p')].filter(n => re.test(n.textContent)).length;
+    }, screenAction.source);
+    // 검증기 문장과 같은 형식의 경고를 날짜마다 하나씩 더해 이미지 필터가 실제로 동작하는지 본다.
+    await p.evaluate(() => trip.plan.days.forEach(d => trip.plan.warnings.push({
+      date: d.date, type: 'LONG_WAIT',
+      message: '14:10~15:00 약 50분이 비어요(13:40에 앞 장소를 나와 약 30분 이동한 뒤). 아래 후보 중 하나를 직접 넣으면 빈 시간을 채울 수 있어요.'
+    })));
     await click('#saveDayImage');
     // 아래 캡처 취소 검증에서는 실제 공유 창을 열지 않는다.
     if (await p.isVisible('#saveMapPng')) {
@@ -107,6 +127,13 @@ const path = require('node:path');
       assert.match(await p.innerText('#captureStatus'), /취소/);
     }
     await save('#saveSketchPng', 'test-day.png');
+    const daySheet = await p.evaluate(() => window.savedSheets.at(-1));
+    assert.match(daySheet, /1일차 일정과 지도/);
+    assert.match(daySheet, /직선으로 연결했어요/, '약도임을 알리는 설명 없음');
+    assert.doesNotMatch(daySheet, screenAction, '이미지에 화면 조작 안내가 남음');
+    assert.match(daySheet, /약 50분이 비어요/, '경고의 사실 부분까지 빠짐');
+    assert.doesNotMatch(daySheet, /<details|<button|<a /);
+    console.log('day sheet screen-action notices on screen=', shownActions, 'in image=0');
     await p.locator('.itinerary-split #routeMap').waitFor();
     await click('[data-day="2"]');
     assert.match(await p.innerText('#saveDayImage'), /2일차/);
@@ -116,25 +143,26 @@ const path = require('node:path');
       const dialog = document.querySelector('#imageDialog');
       return dialog.scrollWidth <= dialog.clientWidth;
     }), '모바일 저장 창 가로 넘침');
+    const before = await p.evaluate(() => window.savedSheets.length);
     await save('#saveDaysZip', 'test-days.zip');
+    const zipSheets = await p.evaluate(n => window.savedSheets.slice(n), before);
+    assert.equal(zipSheets.length, 3, 'ZIP 날짜 수');
+    zipSheets.forEach((x, i) => {
+      assert.match(x, new RegExp((i + 1) + '일차 일정과 지도'));
+      assert.doesNotMatch(x, screenAction, (i + 1) + '일차 이미지에 화면 조작 안내가 남음');
+      assert.match(x, /약 50분이 비어요/);
+    });
     await click('#confirm');
     await checkClosed();
     assert.equal(await p.locator('#panel .summary table').count(), 3);
     assert.match(await p.locator('#panel').textContent(), /창가/);
-    await p.evaluate(() => {
-      const serialize = XMLSerializer.prototype.serializeToString;
-      XMLSerializer.prototype.serializeToString = function(node) {
-        const xml = serialize.call(this, node);
-        if (node.classList?.contains('sheet')) window.savedSheet = xml;
-        return xml;
-      };
-    });
     await save('#saveSummaryPng', 'test-sum.png');
     const sheet = await p.evaluate(() => window.savedSheet);
     assert.match(sheet, /창가 자리는 미리 예약하세요/);
     assert.match(sheet, /달빛길 12/);
     assert.equal(sheet.match(/<table>/g)?.length, 3);
     assert.doesNotMatch(sheet, /<details|<button|<a /);
+    assert.doesNotMatch(sheet, screenAction);
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '모바일 가로 넘침');
     assert.deepEqual(errors, []);
     console.log('PASS 데스크톱 일차 PNG, 모바일 전체 ZIP 및 요약표 PNG, 정보 접힘 유지');

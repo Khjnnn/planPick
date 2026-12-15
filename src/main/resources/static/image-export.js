@@ -88,6 +88,12 @@ const tripImages=(()=>{
     return sheet;
   }
 
+  // 이미지에서는 누를 수 없는 화면 조작 안내(후보 넣기, 순서 바꾸기, 선택 해제 등) 문장을 빼고 사실만 남긴다.
+  const SCREEN_ACTION=/아래 후보|직접 넣|순서를 바꿀|고르지 않은 장소는|일정 편집|선택을 해제|다시 짜|늘릴 수 있어요|옮겨 보세요/;
+  function factsOnly(text){
+    return String(text||'').split(/(?<=[.!?])\s+/).filter(s=>s&&!SCREEN_ACTION.test(s)).join(' ').trim();
+  }
+
   function summarySheet(days){
     const sheet=newSheet('일정 요약표',trip.request.days+'일 여행 · '+baseLine());
     for(const day of days) sheet.append(expanded(day));
@@ -104,7 +110,8 @@ const tripImages=(()=>{
       <div class="caption">${esc(map.caption)}</div>`;
     sheet.append(...expanded(panel).childNodes);
     const warnings=trip.plan.warnings.filter(x=>!x.date||x.date===day.date);
-    panel.innerHTML=timeline(day)+warnings.map(w=>`<p class="notice">${esc(w.message)}</p>`).join('');
+    panel.innerHTML=timeline(day)+warnings.map(w=>factsOnly(w.message)).filter(Boolean)
+      .map(m=>`<p class="notice">${esc(m)}</p>`).join('');
     sheet.append(expanded(panel));
     return sheet;
   }
