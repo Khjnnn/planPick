@@ -12,7 +12,7 @@ from storage.check import ROOT, server
 
 HERE = Path(__file__).resolve().parent
 CASES = {p.stem: p for folder in ("http", "ui")
-         for p in (HERE / folder).glob("*.cjs") if p.name != "lib"}
+         for p in (HERE / folder).glob("*.cjs") if p.stem != "lib"}
 
 
 def main():
