@@ -7,9 +7,9 @@
 | 구분 | 수정 전 관찰 | 검증 위치 |
 |---|---|---|
 | 기본 자동 시험 | JUnit XML 39개, 시험 239개, 실패·오류·건너뜀 0 | Gradle test |
-| A01 | 기존 카페의 위치 수정 중 ‘해운대해수욕장 ＋ 1일차에 넣기’를 누르면 같은 후보 ID가 변경되고 카페 분류가 남음 | ui/ui-repro.cjs |
-| A02 | 핀은 해운대, 주소는 남포. 더 짧은 새 주소를 직접 선택해도 이전 주소가 남음 | ui/coords.cjs, ui/branch.cjs |
-| A03·A04 | 출발지 최초 이름 입력 시 좌표 삭제. 방문지가 없는 날의 동선 정렬에서 귀가점 누락 | ui/station.cjs, ui/sort.cjs |
+| A01 | 기존 카페의 위치 수정 중 ‘해운대해수욕장 ＋ 1일차에 넣기’를 누르면 같은 후보 ID가 변경되고 카페 분류가 남음 | ui/repro/ui-repro.cjs |
+| A02 | 핀은 해운대, 주소는 남포. 더 짧은 새 주소를 직접 선택해도 이전 주소가 남음 | ui/repro/coords.cjs, ui/repro/branch.cjs |
+| A03·A04 | 출발지 최초 이름 입력 시 좌표 삭제. 방문지가 없는 날의 동선 정렬에서 귀가점 누락 | ui/repro/station.cjs, ui/repro/sort.cjs |
 | B01 | 쓰기 실패를 유도한 뒤 도착을 09:00에서 10:15로 변경하면 HTTP 200. 재시작하면 09:00 | storage/check.py |
 | B02 | 조회에서는 FOUND가 됐지만 추가 저장 없이 재시작하면 SEARCHING | storage/check.py |
 | B03 | 확정본 누락과 버전 928을 허용. 전자는 요약에서 500 | storage/check.py |

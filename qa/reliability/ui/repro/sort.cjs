@@ -1,4 +1,4 @@
-const {setup,go}=require('./lib.cjs');
+const {setup,go}=require('../lib.cjs');
 go(async(b,w)=>{
  const {p,click,fill,data,msgs}=await setup(b,w,()=>[]);
  await fill('arrivalDate','2026-12-23');await fill('departureDate','2026-12-23');await fill('arrivalTime','08:30');await fill('departureTime','20:00');

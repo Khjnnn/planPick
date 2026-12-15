@@ -1,4 +1,4 @@
-const {setup,go,results}=require('./lib.cjs');
+const {setup,go,results}=require('../lib.cjs');
 go(async(b,w)=>{
  const {p,click,fill,data,msgs}=await setup(b,w);
  await click('#demo');await click('#save');await click('#manualMode');

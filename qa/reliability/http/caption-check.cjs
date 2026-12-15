@@ -27,4 +27,8 @@ for(const [name,pastedText,expected] of samples){
  console.log(name,expected,JSON.stringify(actual));
  out.push({name,pastedText,expected,actual});
 }
-fs.writeFileSync('caption-results.json',JSON.stringify(out,null,2))})().catch(e=>{console.error(e.message);process.exitCode=1})
+fs.writeFileSync('caption-results.json',JSON.stringify(out,null,2));
+// 개수가 맞지 않으면 실패로 끝낸다. 이름·분류의 정확도는 caption-results.json 을 보고 따로 판정한다.
+const wrong=out.filter(x=>x.actual.length!==x.expected);
+if(wrong.length){console.error('후보 수 불일치',wrong.map(x=>`${x.name} 기대 ${x.expected} 실제 ${x.actual.length}`).join(', '));process.exitCode=1;}
+else console.log('PASS 후보 수',out.length+'건 일치');})().catch(e=>{console.error(e.message);process.exitCode=1})
