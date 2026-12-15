@@ -76,7 +76,12 @@ public class CandidateResolver {
             Candidate candidate = new Candidate(
                     "cand-" + UUID.randomUUID().toString().substring(0, 8),
                     name,
-                    place.map(p -> p.category().name()).orElse(item.category == null ? "" : item.category),
+                    place.map(p -> p.category().name()).orElseGet(() -> {
+                        if (item.reason != null && item.reason.contains("숙박시설")) return PlaceCategory.HOTEL.name();
+                        // 한 곳만 소개한 글은 주소 앞에 적은 업종 힌트도 활용한다.
+                        String block = extracted.places.size() == 1 ? source.text() : "";
+                        return PlaceKinds.classify(item, block, source.title());
+                    }),
                     place.map(Place::id).orElse(null),
                     place.map(Place::lat).orElse(null),
                     place.map(Place::lon).orElse(null),

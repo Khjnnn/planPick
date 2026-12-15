@@ -123,6 +123,7 @@ class MapProviderTest {
         when(google.search(pin.name(),"JP","place",pin.lat(),pin.lon())).thenReturn(List.of(
                 place("日光本店",35.86),place("日光本店",35.6831)));
         var result = lookup("도쿄","JP",35.681,139.76,"00:05 닛코식당\nhttps://goo.gl/maps/ABCD1234");
+        assertThat(result.path("status").asText()).isEqualTo("FOUND");
         assertThat(result.at("/matches/0/lat").asDouble()).isEqualTo(pin.lat());
         assertThat(result.at("/matches/0/address").asText()).isEqualTo("東京都中央区1-1");
         when(google.search(pin.name(),"JP","place",pin.lat(),pin.lon())).thenReturn(List.of(place("日光本店",35.86)));

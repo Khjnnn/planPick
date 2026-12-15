@@ -79,18 +79,15 @@ public final class CandidateLookups {
                 if (s.locations.get(c.id()) != task.pending()) continue;
             }
             try {
-                List<Location> matches = evidence.locate(c, country, origin)
+                var sourcePoint = evidence.locate(c, country, origin);
+                List<Location> matches = sourcePoint
                         .map(point -> List.of(locator.refine(point, c.name(), country)))
                         .orElseGet(() -> locator.locate(c.name(), c.areaHint(), clueText(c), city, country, origin.lat(), origin.lon())
                                 .stream().filter(Objects::nonNull).limit(3).toList());
-                var outside = OUTSIDE.matcher(c.reason() == null ? "" : c.reason());
-                if (outside.find()) {
-                    // 여행지 밖으로 적힌 곳은 그 지역 주소가 아닌 같은 이름 가게로 확정하지 않는다(C06).
-                    String area = outside.group(1);
-                    matches = matches.stream().map(p -> p.approximate() || p.address().contains(area) ? p
-                            : new Location(p.name(), p.address(), p.lat(), p.lon(), p.countryCode(), p.source(),
-                            p.timezone(), true, p.url())).toList();
-                }
+                // 현지 상호가 있는 원문 핀은 주소 보완 후 출처 URL이 매장 안내 URL로 바뀔 수도 있다.
+                boolean explicitPin = sourcePoint.filter(p -> !p.approximate() && !p.name().equals(p.address()))
+                        .isPresent() && c.sources().stream().anyMatch(ref -> !ref.mapUrl().isBlank());
+                matches = checkEvidence(c, matches, explicitPin);
                 String status = matches.isEmpty() ? "NOT_FOUND"
                         : matches.size() > 1 || matches.getFirst().approximate() ? "CHECK" : "FOUND";
                 finish(s, task, status, matches);
@@ -101,6 +98,17 @@ public final class CandidateLookups {
     }
 
     private static final java.util.regex.Pattern OUTSIDE = java.util.regex.Pattern.compile("목적지 밖\\(([^)]+)\\)");
+
+    /** 원문 지도 링크나 시설 주소가 있어도 그 안의 개별 매장을 확정한 것은 아니다. */
+    static List<Location> checkEvidence(Candidate c, List<Location> matches, boolean explicitPin) {
+        String reason = Objects.toString(c.reason(), "");
+        var outside = OUTSIDE.matcher(reason);
+        String area = outside.find() ? outside.group(1) : "";
+        boolean inside = reason.contains("시설 내 매장");
+        // 원문에 직접 찍힌 핀의 현지 상호와 번역명은 문자 차이만으로 충돌로 보지 않는다.
+        return matches.stream().map(p -> inside || !p.address().contains(area)
+                || !explicitPin && CandidateLocator.conflictingName(c.name(), p) ? p.forReview() : p).toList();
+    }
 
     /** 위치 정렬에만 쓰는 원문 단서. 외부 검색어에는 넣지 않는다. */
     private static String clueText(Candidate c) {

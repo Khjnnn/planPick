@@ -46,6 +46,19 @@ class TripStoreTest {
     }
 
     @Test
+    void restartSkipsTrailingContentButAcceptsWhitespace() throws Exception {
+        trips.useStore(new TripStore(dir, mapper));
+        String id = book();
+        Path file = dir.resolve(id + ".json");
+        String text = Files.readString(file);
+        Files.writeString(file, text + "\n{}");
+        assertThat(new TripStore(dir, mapper).loadAll()).isEmpty();
+        assertThat(Files.readString(file)).isEqualTo(text + "\n{}");
+        Files.writeString(file, text + "\n  ");
+        assertThat(new TripStore(dir, mapper).loadAll()).hasSize(1);
+    }
+
+    @Test
     void tripsSurviveARestartAndCopiesOrImportsNeverOverwriteTheOriginal() throws Exception {
         TripStore store = new TripStore(dir, mapper);
         trips.useStore(store);

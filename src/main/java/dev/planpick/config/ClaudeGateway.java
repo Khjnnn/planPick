@@ -21,9 +21,7 @@ public class ClaudeGateway {
     }
 
     public boolean available() {
-        if (Boolean.parseBoolean(System.getProperty("planpick.offline", "false"))) {
-            return false;
-        }
+        if (Offline.on()) return false;
         return notBlank(System.getenv("ANTHROPIC_API_KEY"))
                 || notBlank(System.getenv("ANTHROPIC_AUTH_TOKEN"))
                 || notBlank(System.getenv("ANTHROPIC_PROFILE"))

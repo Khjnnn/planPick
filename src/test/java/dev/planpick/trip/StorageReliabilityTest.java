@@ -116,6 +116,27 @@ class StorageReliabilityTest {
     }
 
     @Test
+    void missingFileIsRestoredButExternalEditsArePreserved() throws Exception {
+        trips.useStore(new TripStore(dir, mapper));
+        String id = json(send(post("/api/trips/booked"), booking())).path("id").asText();
+        String url = "/api/trips/" + id + "/save";
+        Path file = dir.resolve(id + ".json");
+        Files.move(file, dir.resolve("moved.bak"));
+        assertThat(mvc.perform(post(url)).andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(arrivalOnDisk(id)).isEqualTo("2027-01-04T09:00");
+        String initial = Files.readString(file);
+        String changed = initial.replace("샘플숙소", "외부숙소");
+        assertThat(changed).isNotEqualTo(initial);
+        Files.writeString(file, changed);
+        MvcResult conflict = mvc.perform(post(url)).andReturn();
+        assertThat(conflict.getResponse().getStatus()).isEqualTo(503);
+        assertThat(json(conflict).path("error").asText()).contains("외부", "백업");
+        assertThat(Files.readString(file)).isEqualTo(changed);
+        Files.writeString(file, initial);
+        assertThat(mvc.perform(post(url)).andReturn().getResponse().getStatus()).isEqualTo(200);
+    }
+
+    @Test
     void memoryModeSaysTheTripIsNotKept() throws Exception {
         trips.useStore(null);
         JsonNode view = json(send(post("/api/trips/booked"), booking()));
@@ -175,7 +196,8 @@ class StorageReliabilityTest {
         future.put("version", 928);
         ObjectNode noPlan = good.deepCopy();
         noPlan.put("status", "PLANNED").putNull("lastRun");
-        for (String body : List.of("", "null", "{\"version\":1,", "[1,2]", noRun.toString(), future.toString(), noPlan.toString())) {
+        for (String body : List.of("", "null", "{\"version\":1,", "[1,2]", noRun.toString(), future.toString(), noPlan.toString(),
+                original + "garbage", original + "{", original + "{}", original + "\nnull", original + "\n" + original)) {
             int before = trips.list().size();
             MvcResult r = mvc.perform(post("/api/trips/import").contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
             assertThat(r.getResponse().getStatus()).as(body.length() > 40 ? body.substring(0, 40) : body).isEqualTo(400);

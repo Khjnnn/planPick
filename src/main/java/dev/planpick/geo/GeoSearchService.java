@@ -77,6 +77,10 @@ public class GeoSearchService {
                  String source, String timezone, boolean approximate) {
             this(name, address, lat, lon, countryCode, source, timezone, approximate, "");
         }
+
+        public Location forReview() {
+            return approximate ? this : new Location(name, address, lat, lon, countryCode, source, timezone, true, url);
+        }
     }
 
     public List<Location> nearby(double lat, double lon, String country) {
@@ -107,9 +111,12 @@ public class GeoSearchService {
     List<Location> preferred(String q, String country, String kind, Double lat, Double lon) {
         if (!usesProvider(country) || q.isBlank() || q.length() > 180) return List.of();
         try {
-            return country.equals("KR")
-                    ? kakao(q, kind.equals("address") || ROAD.matcher(q).find(), lat, lon)
-                    : google.search(q, country, kind, lat, lon);
+            if (country.equals("KR")) return kakao(q, kind.equals("address") || ROAD.matcher(q).find(), lat, lon);
+            var items = google.search(q, country, kind, lat, lon);
+            if (!country.equals("JP") || !kind.equals("address")) return items;
+            return JapaneseAddressLookup.lot(q)
+                    .map(lot -> items.stream().map(p -> lot.matches(p) ? p : p.forReview()).toList())
+                    .orElse(items);
         } catch (IOException ignored) {
             return List.of();
         } catch (InterruptedException e) {
@@ -130,6 +137,10 @@ public class GeoSearchService {
         // 층·호수와 투숙 정보는 건물 좌표를 찾는 데 필요하지 않다.
         Matcher address = ROAD.matcher(q);
         if (country.equals("KR") && address.find()) q = q.substring(0, address.end(2));
+        if (country.equals("JP") && !kind.equals("city")) {
+            q = JapaneseAddressLookup.withoutAccess(q);
+            if (JapaneseAddressLookup.lot(q).filter(lot -> lot.house() != null).isPresent()) kind = "address";
+        }
         try {
             try {
                 if (kind.equals("city")) {

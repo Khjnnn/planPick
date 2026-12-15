@@ -79,7 +79,8 @@ public final class AreaNames {
      */
     public static String outsideDestination(String city, String address) {
         if (city == null || address == null || address.isBlank()) return "";
-        String dest = city.strip().replaceFirst("(특별자치시|특별시|광역시|[시군])$", "");
+        String area = PROVINCE_ALIASES.getOrDefault(city.strip(), city.strip());
+        String dest = area.replaceFirst("(특별자치시|특별시|광역시|[시군])$", "");
         if (dest.isEmpty() || !NAMES.contains(dest)) return "";
         Matcher town = TOWN.matcher(address);
         String found = "";
@@ -99,7 +100,9 @@ public final class AreaNames {
             }
             return "";
         }
-        if (found.equals(dest)) return "";
+        if (found.equals(dest) || area.equals(PROVINCE_OF.get(found))
+                || area.equals(dest) && PROVINCE_OF.containsKey(area + ":" + found)
+                || city.endsWith("광역시") && PROVINCE_OF.containsKey(dest + ":" + found)) return "";
         return found;
     }
 
@@ -118,7 +121,7 @@ public final class AreaNames {
         Matcher area = AREA.matcher(text);
         while (area.find()) {
             String place = area.group(1);
-            if (!place.matches(".*(?:입구|출구|전구|가구|친구|도구|연구|요구|운동|활동|행동|감동|이동|자동|반면|측면|정면|화면|라면|냉면|밀면|쫄면)$")
+            if (!place.matches(".*(?:입구|출구|전구|가구|친구|도구|연구|요구|운동|활동|행동|감동|이동|자동|반면|측면|정면|화면|라면|냉면|밀면|쫄면|으면|하면|되면|다면|려면|보면|가면|오면|시면|러면|꾸면|리면|정도면|원이면|우면|라구|하구)$")
                     && !found.contains(place)) found.add(place);
         }
         return found;

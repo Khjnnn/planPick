@@ -134,6 +134,28 @@ class OpeningRulesFlowTest {
     }
 
     @Test
+    void liveDateAfterMidnightIsNotReplacedByThePlannedDay() throws Exception {
+        String[] trip = confirmedMeal(dayTrip(), "11:00 - 21:00");
+        String day = "/api/trips/" + trip[0] + "/days/1";
+        JsonNode completed = call(post(day + "/stops/" + trip[1] + "/done"),
+                mapper.createObjectNode().put("date", "2026-12-18").put("now", "00:07")
+                        .put("lat", 35.2835).put("lon", 129.0953).put("skipped", true));
+        JsonNode refreshed = call(get(day + "/next").param("now", "00:07").param("date", "2026-12-18")
+                .param("lat", "35.2835").param("lon", "129.0953"), null);
+        for (JsonNode nav : java.util.List.of(completed, refreshed)) {
+            assertThat(nav.path("dayFinished").asBoolean()).isTrue();
+            assertThat(nav.at("/returnTrip/late").asBoolean()).isTrue();
+            assertThat(nav.at("/returnTrip/lateMinutes").asInt()).isEqualTo(57);
+            assertThat(nav.at("/returnTrip/arriveAt").asText()).isEqualTo("2026-12-18T00:07");
+            assertThat(nav.path("tip").asText()).contains("17분 지났어요").doesNotContain("분 남아요");
+        }
+        // 시각만 주는 구형 요청은 해당 일차의 미리보기다.
+        assertThat(next(trip[0], "00:07").at("/returnTrip/late").asBoolean()).isFalse();
+        assertThat(mvc.perform(get(day + "/next").param("date", "2026-12-18"))
+                .andReturn().getResponse().getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void lodgingNightReturnsToTheLodgingWithoutATransportDeadline() throws Exception {
         ObjectNode stay = dayTrip().put("departure", "2026-12-18T18:00").put("baseKind", "LODGING")
                 .put("lodgingName", "숙소").putNull("endName").putNull("endLat").putNull("endLon")

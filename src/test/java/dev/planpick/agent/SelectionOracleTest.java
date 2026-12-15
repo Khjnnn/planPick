@@ -323,6 +323,67 @@ class SelectionOracleTest {
                 List.of(), "manual");
     }
 
+    @Test
+    void sameWindowsWithDifferentClosedDaysAreNotInterchangeable() {
+        Random random = new Random(333109);
+        List<Place> places = new ArrayList<>();
+        for (int i = 0; i < 6; i++) {
+            double lat = STATION.lat() + random.nextDouble() * 0.026;
+            double lon = STATION.lon() + random.nextDouble() * 0.026;
+            int stay = 15 + random.nextInt(5) * 15;
+            int start = 540 + random.nextInt(6) * 15;
+            int end = Math.min(780, start + 75 + random.nextInt(10) * 15);
+            places.add(new Place("p" + i, "명소" + i, "부산", PlaceCategory.ATTRACTION, lat, lon, true, stay,
+                    LocalTime.MIDNIGHT.plusMinutes(start), LocalTime.MIDNIGHT.plusMinutes(end),
+                    Set.of(DAY.plusDays((i * 2 + 1) % 3).getDayOfWeek()), List.of(), "manual"));
+        }
+        var result = plan(places, 3, 9, 13);
+        assertThat(result.report().errors()).isEmpty();
+        assertThat(result.draft().days()).flatExtracting(d -> d.stops()).extracting(s -> s.placeId())
+                .containsExactlyInAnyOrder("p0", "p1", "p2", "p3", "p4", "p5");
+    }
+
+    @Test
+    void largeFastPlanDisclosesSearchLimitEvenIfEverythingFits() {
+        List<Place> places = new ArrayList<>();
+        for (int i = 0; i < 21; i++) {
+            places.add(new Place("p" + i, "명소" + i, "부산", PlaceCategory.ATTRACTION,
+                    STATION.lat(), STATION.lon(), true, 15, null, null, Set.of(), List.of(), "manual"));
+        }
+        var result = plan(places, 1, 9, 21);
+        assertThat(result.draft().days().getFirst().stops()).hasSize(21);
+        assertThat(result.report().warnings()).anyMatch(w -> w.code().equals("LIMITED_SEARCH"));
+    }
+
+    @Test
+    void lastOrderInTheEarlyMorningDoesNotCancelThisEveningsOpening() {
+        Place restaurant = new Place("a", "야식당", "부산", PlaceCategory.FOOD, STATION.lat(), STATION.lon(),
+                true, 30, LocalTime.of(20, 0), LocalTime.of(2, 0), Set.of(), List.of(), "manual",
+                null, null, LocalTime.of(1, 0), "게시물");
+        assertThat(BaselinePlanner.earliestStart(DAY, restaurant, 60, 1320)).isEqualTo(60);
+        assertThat(BaselinePlanner.earliestStart(DAY, restaurant, 61, 1320)).isEqualTo(1200);
+        assertThat(BaselinePlanner.earliestStart(DAY, restaurant, 61, 1200)).isNegative();
+    }
+
+    @Test
+    void nightViewSuggestionMustRespectBreakAndReturnWindow() {
+        Place tower = new Place("b", "야경 타워", "부산", PlaceCategory.NIGHTVIEW, STATION.lat(), STATION.lon(),
+                false, 60, LocalTime.of(10, 0), LocalTime.of(23, 0), Set.of(), List.of(), "manual",
+                LocalTime.of(17, 0), LocalTime.of(22, 0), null, "게시물");
+        var result = plan(List.of(tower), 1, 14, 21);
+        assertThat(result.report().warnings()).anyMatch(w -> w.code().equals("NIGHTVIEW_DAYTIME")
+                && w.message().contains("야경은 볼 수 없어요") && !w.message().contains("옮겨 보세요"));
+    }
+
+    private AgentRunResult plan(List<Place> places, int days, int start, int end) {
+        var request = new TripRequest("부산", DAY, days, LocalTime.of(start, 0), LocalTime.of(end, 0),
+                Pace.PACKED, List.of(), "");
+        var tc = new TravelConstraints(DAY.atTime(8, 0), DAY.plusDays(days - 1).atTime(end + 2, 0),
+                STATION, "숙소", TransportType.TRAIN, TransportType.TRAIN);
+        return planner.plan(new PlanningContext(request, provider(places), Map.of(),
+                new LinkedHashSet<>(places.stream().map(Place::id).toList()), tc, MoveScenario.BALANCED));
+    }
+
     private static PlaceProvider provider(List<Place> places) {
         Map<String, Place> byId = new LinkedHashMap<>();
         places.forEach(p -> byId.put(p.id(), p));

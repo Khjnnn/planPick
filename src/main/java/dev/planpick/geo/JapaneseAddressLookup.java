@@ -34,6 +34,11 @@ public class JapaneseAddressLookup {
     private static final Pattern STREET = Pattern.compile(
             "(?i)(?<![\\d-])(\\d{1,2})\\s*(?:-?ch[oō]me\\s*-?|丁目\\s*-?|-)"
             + "\\s*(\\d{1,4})(?:\\s*(?:-|番地?)\\s*(\\d{1,4}))?(?:番|号)?(?![\\d-])");
+    private static final Pattern ACCESS = Pattern.compile(
+            "(?iu)(?:[（(【\\[]|[\\s,、/｜|]+)[^()（）\\[\\]【】,、/｜|]{0,48}"
+            + "(?:徒歩|歩いて|도보|\\bwalk(?:ing)?\\b|(?:駅|역|station|出口|출구)[^()（）]{0,20}\\d+\\s*(?:分|분|min))"
+            + "[^()（）\\[\\]【】]*[）)】\\]]?\\s*$");
+    private static final Pattern LOCALITY = Pattern.compile("[\\p{IsHan}\\p{IsKatakana}\\p{IsHiragana}ー]+$");
     private static final long TTL = Duration.ofHours(12).toNanos();
     private static final int MAX_SECTION = 512 * 1024;
 
@@ -49,10 +54,45 @@ public class JapaneseAddressLookup {
         this.client = client;
     }
 
+    // 주소 뒤의 역·출구 안내는 경로 정보다. 역전 지명(예: 博多駅前)이나 건물 이름은 보존한다.
+    static String withoutAccess(String text) {
+        if (text.length() > 300) return text;
+        var access = ACCESS.matcher(text);
+        // 괄호 없이 띄어 쓴 안내문에서도 시·구와 번지 사이의 공백은 구분자로 쓰지 않는다.
+        for (int start = 0; access.find(start); start = access.start() + 1) {
+            String before = text.substring(0, access.start()).strip();
+            if (lot(before).isPresent()) return before;
+        }
+        return text;
+    }
+
+    private static String normalized(String address) {
+        return Normalizer.normalize(address, Normalizer.Form.NFKC)
+                .replaceAll("[‐‑‒–—−﹣]", "-").replaceAll("\\s*-\\s*", "-");
+    }
+
+    /** 우편번호와 층수를 제외하고 丁目·番·号를 위치 결과와 대조한다. */
+    static Optional<Lot> lot(String address) {
+        String street = ZIP.matcher(normalized(address)).replaceAll(" ");
+        var numbers = STREET.matcher(street);
+        if (!numbers.find()) return Optional.empty();
+        var town = LOCALITY.matcher(street.substring(0, numbers.start()).strip());
+        String area = town.find() ? town.group().replaceFirst("^.*[市区郡]", "") : "";
+        Lot lot = new Lot(area, numbers.group(1), numbers.group(2), numbers.group(3));
+        return numbers.find() ? Optional.empty() : Optional.of(lot);
+    }
+
+    record Lot(String area, String chome, String block, String house) {
+        boolean matches(Location point) {
+            return lot(point.address()).filter(other -> chome.equals(other.chome) && block.equals(other.block)
+                    && (house == null || house.equals(other.house))
+                    && (area.isBlank() || other.area.isBlank() || area.equals(other.area))).isPresent();
+        }
+    }
+
     public Optional<Location> locate(String address) {
         if (address == null || address.length() > 300) return Optional.empty();
-        String normalized = Normalizer.normalize(address, Normalizer.Form.NFKC)
-                .replaceAll("[‐‑‒–—−﹣]", "-").replaceAll("\\s*-\\s*", "-");
+        String normalized = normalized(withoutAccess(address));
         var zip = ZIP.matcher(normalized);
         if (!zip.find()) return Optional.empty();
         String prefix = zip.group(1), rest = zip.group(2);

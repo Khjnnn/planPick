@@ -39,11 +39,16 @@ function sourceNotes(c) {
   if(c.feature) details.push(`<p class="feature">${esc(c.feature)}</p>`);
   if(reason && !c.feature?.includes(reason) && !c.tip?.includes(reason)) details.push(`<p>${esc(reason)}</p>`);
   if(c.tip) details.push(`<p class="tip"><b>TIP</b>${esc(c.tip)}</p>`);
-  if(!details.length && c.quote && !c.areaHint && !/^[[(]?\d+:/.test(c.quote)) details.push(`<p>${esc(c.quote)}</p>`);
+  if(!details.length && c.quote && !c.placeId && !c.areaHint && !/^[[(]?\d+:/.test(c.quote)) details.push(`<p>${esc(c.quote)}</p>`);
   return details.join('');
 }
 function localDetails(c,point,address){
-  if(!point||trip.destination.countryCode==='KR') return '';
+  if(!point) return '';
+  if(trip.destination.countryCode==='KR'){
+    const review=trip.locations[c.id]?.status==='CHECK';
+    const label=point.name && point.name!==point.address && point.name!==c.name;
+    return review && label ? `<p class="localName">지도 검색명 · ${esc(point.name)}</p>` : '';
+  }
   const localName=(c.sources.some(s=>s.mapUrl)||point.source==='Google Maps')&&point.name!==c.name&&point.name!==point.address?point.name:'';
   const localAddress=point.address&&point.address!==address&&(point.source?.startsWith('Geolonia')||point.source==='Google Maps')?point.address:'';
   return (localName?`<p class="localName">${esc(localName)}</p>`:'')
@@ -62,17 +67,19 @@ function distanceLabel(km) {
 }
 // 원문 주소(hint)는 고른 결과가 같은 주소를 덜 자세히 적었을 때만 유지한다(번지·층·호 보존).
 // 다른 동네의 주소를 골랐다면 더 짧더라도 새 주소를 쓴다.
-const compactAddress=a=>(a||'').replace(/^(대한민국|Republic of Korea|日本)\s*/,'').replace(/[\s,·]/g,'').toLowerCase();
+const compactAddress=a=>(a||'').normalize('NFKC').replace(/^(대한민국|Republic of Korea|日本)\s*/,'')
+  .replace(/\s+/g,' ').trim().toLowerCase();
 function sameAddressBase(hint,address){
   const h=compactAddress(hint), a=compactAddress(address);
-  return !!a && (h.startsWith(a) || a.startsWith(h));
+  if(!a || !h.startsWith(a)) return false;
+  // 12와 123, 12-1은 별도 건물이다. 같은 번지 뒤의 건물명·층·호 정보만 이어 쓴다.
+  const tail=h.slice(a.length);
+  return !tail || /^[ ,·(（]/i.test(tail) && !/^\s*[-−－]\s*\d/.test(tail);
 }
 function locationAddress(c,point){
   const hint=c?.areaHint||'', address=point?.address||'';
-  if(!hint) return address;
-  if(!address) return hint;
-  if((point?.source?.startsWith('Geolonia')||point?.approximate||point?.source==='Google Maps')&&/\d/.test(hint)
-    && addressGroup(hint)===addressGroup(address)) return hint;
+  if(!point) return hint;
+  if(!address) return '';
   return /\d/.test(hint)&&sameAddressBase(hint,address)&&hint.length>address.length?hint:address;
 }
 function addressGroup(address){
@@ -106,7 +113,7 @@ function orderCandidates() {
   const latest=new Map(trip.sources.map((s,i)=>[s.url,i]));
   const items=trip.candidates.map(c=>{
     const lookup=trip.locations[c.id];
-    const best=c.placeId?lookup?.matches.find(m=>distanceTo(m,c)<0.25):lookup?.matches[0];
+    const best=c.placeId?lookup?.matches.find(m=>distanceTo(m,c)<0.06):lookup?.matches[0];
     const point=c.placeId?c:best;
     const address=locationAddress(c,best);
     return {c,lookup,best,address,area:addressGroup(trip.destination.countryCode==='JP'&&best?.address?best.address:address),type:candidateType(c),
@@ -282,14 +289,25 @@ function renderEditor(){
   const group=entries().filter(e=>e.dayNo===editDay), plan=trip.manual?.plan;
   const invalid=entries().some(e=>!trip.windows[e.dayNo-1]?.start);
   const errors=plan?.errors||[];
+  const conflicts=(plan?.warnings||[]).filter(w=>
+    ['OUTSIDE_OPENING_HOURS','CLOSED_DAY','BREAK_TIME','AFTER_LAST_ORDER'].includes(w.code));
   const ready=!!plan && !errors.length && !invalid;
   const addSelected=selected().filter(c=>!inDraft(c.placeId));
   const base=tripBase();
   const review=invalid||(!plan && entries().length);
+  const sharedPin=group.some((entry,i)=>{
+    const place=trip.candidates.find(c=>c.placeId===entry.placeId);
+    return place && group.slice(0,i).some(prev=>{
+      const other=trip.candidates.find(c=>c.placeId===prev.placeId);
+      return other && distanceTo(place,other)<0.005 &&
+        [place,other].some(c=>trip.locations[c.id]?.status==='CHECK');
+    });
+  });
   $('picked').innerHTML=`<div class="spread"><h2>${editDay}일차 일정표</h2><b class="blue">${group.length}곳</b></div>
     <p class="editorDate">${window.date} · ${window.start?window.start+'–'+window.end:'이동만 가능한 날'}</p>
     ${review?`<div class="notice">예약 변경 후 맞지 않는 날짜가 있어요. 날짜를 다시 배정해 주세요.
       <button class="link" data-act="recover">사용 가능한 날짜로 옮기기</button></div>`:''}
+    ${sharedPin?'<p class="notice">서로 다른 장소가 같은 위치로 잡혔어요. 같은 건물이 아니라면 확인 필요를 눌러 주소와 핀을 바꿔 주세요.</p>':''}
     <div class="editorStops">
       <div class="stay">${icon(base.icon,17)} ${esc(base.out)}</div>
       <ol>${group.map(renderDraftStop).join('')}</ol>
@@ -301,12 +319,25 @@ function renderEditor(){
       ${group.some(e=>e.start)?'<button class="link" data-act="autoTimes">이날 시작 시각 모두 자동 조정</button>':''}
       ${addSelected.length?`<button class="link" data-act="selected">선택한 ${addSelected.length}곳 넣기</button>`:''}</div>`:''}
     ${errors.length?`<div role="alert" class="notice bad">${errors.map(e=>`<p>${esc(e.date)} ${esc(e.message)}</p>`).join('')}</div>`:''}
+    ${conflicts.length?`<div class="notice bad" role="alert" id="hoursConflict">
+      <strong>방문 시간이 게시물의 영업 정보와 맞지 않아요.</strong>
+      ${conflicts.map(w=>`<p>${esc(w.date)} · ${esc(w.message)}</p>`).join('')}
+      <p>날짜나 시간을 바꾸거나 매장에 직접 확인해 주세요.</p>
+      <label class="choice"><input type="checkbox" id="acknowledgeHours">영업 여부를 따로 확인했어요</label>
+    </div>`:''}
     <button id="generate" class="primary" ${ready?'':'disabled'}>일정표 보기 · 총 ${entries().length}곳 ${icon('arrow',17)}</button>
     ${trip.plan?'<button class="outline" id="backToPlan">기존 일정 보기</button>':''}
     ${entries().length?'<button class="plain" data-act="clear">직접 짠 일정 비우기</button>':''}`;
   $('jumpSchedule').textContent=`${editDay}일차 · ${group.length}곳`;
-  $('phoneGenerate').disabled=!ready;
-  $('phoneGenerate').textContent=errors.length||review?'일정 확인 필요':'일정표 보기';
+  const confirmHours=$('acknowledgeHours');
+  const updateReady=()=>{
+    const blocked=!!confirmHours && !confirmHours.checked;
+    $('generate').disabled=!ready||blocked;
+    $('phoneGenerate').disabled=!ready||blocked;
+    $('phoneGenerate').textContent=blocked?'영업시간 확인 필요':errors.length||review?'일정 확인 필요':'일정표 보기';
+  };
+  if(confirmHours) confirmHours.onchange=updateReady;
+  updateReady();
   $('generate').onclick=()=>run('직접 만든 일정을 확인하고 있어요',async()=>{
     trip=await api(url('/manual'),'PUT',{entries:entries(),apply:true});
     dayNo=editDay;
@@ -396,7 +427,7 @@ function addCandidate(c){
     const address=lookup.matches.length>1?point.address:locationAddress(c,point);
     return savePin({candidateId:c.id,lat:point.lat,lon:point.lon,address:(address||'').slice(0,300),
       category:categoryName,name:c.name,minutes:c.minutes||60,
-      indoor:['FOOD','CAFE','CULTURE','SHOPPING'].includes(categoryName),needsReview:lookup.status==='CHECK'});
+      indoor:['FOOD','CAFE','CULTURE','SHOPPING','HOTEL'].includes(categoryName),needsReview:lookup.status==='CHECK'});
   }
   if(manualMode) return run('후보를 일정에 반영하고 있어요',()=>putOnDay(c));
   changeChoice(()=>choose(c.id,!c.selected));
@@ -505,7 +536,7 @@ async function addFromTimeline(){
 function visitInfo(placeId) {
   const c=trip.candidates.find(c=>c.placeId===placeId);
   if(!c) return '';
-  const point=trip.locations[c.id]?.matches.find(m=>distanceTo(m,c)<0.25);
+  const point=trip.locations[c.id]?.matches.find(m=>distanceTo(m,c)<0.06);
   const address=c.areaHint||point?.address;
   if(!address&&!c.sources.length) return '';
   return `<details class="visitInfo"><summary>주소와 방문 팁</summary>

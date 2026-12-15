@@ -298,16 +298,17 @@ public class ItineraryValidator {
             if (!ctx.usable(date) || place.closedDays().contains(date.getDayOfWeek())) {
                 continue;
             }
-            LocalTime from = ctx.windowStart(date).isAfter(EVENING_FROM) ? ctx.windowStart(date) : EVENING_FROM;
-            LocalTime closes = place.hasOpeningHours() && place.closes().isAfter(place.opens()) ? place.closes() : null;
-            LocalTime until = closes != null && closes.isBefore(ctx.windowEnd(date)) ? closes : ctx.windowEnd(date);
+            GeoPoint base = ctx.constraints().lodging();
+            int travel = base == null ? 0 : estimator.estimate(TravelConstraints.LODGING_ID, base, place.id(),
+                    place.point(), scenario(ctx, ctx.weather().get(date))).recommended().minutes();
+            int from = Math.max(EVENING_FROM.toSecondOfDay() / 60, (ctx.windowStart(date).toSecondOfDay() + 59) / 60 + travel);
             int back = 0;
             GeoPoint home = ctx.constraints().returnPoint(date);
             if (home != null) {
                 back = estimator.estimate(place.id(), place.point(), ctx.constraints().returnId(date), home,
                         scenario(ctx, ctx.weather().get(date))).recommended().minutes();
             }
-            if (until.isAfter(from) && Duration.between(from, until).toMinutes() - back >= place.stayMinutes()) {
+            if (BaselinePlanner.earliestStart(date, place, from, ctx.windowEnd(date).toSecondOfDay() / 60 - back) >= 0) {
                 evenings.add(date.getMonthValue() + "월 " + date.getDayOfMonth() + "일");
             }
         }

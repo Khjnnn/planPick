@@ -18,6 +18,7 @@ public class CandidateLocator {
             "(?:(?:[가-힣0-9·]+[도시군구읍면]|[가-힣]{2})\\s+){0,4}([가-힣0-9·-]+[로길])\\s+(\\d+(?:-\\d+)?)\\b");
     private static final Pattern MUNICIPALITY = Pattern.compile("(?:^|\\s)([가-힣]{2,7}(?:시|군))\\s");
     private static final Pattern DISTRICT = Pattern.compile("(?:^|\\s)(?!대구\\s)([가-힣]{1,8}구)\\s");
+    private static final Pattern LOCALITY = Pattern.compile("(?:^|\\s)([가-힣]{2,5})(?:시|군|구|읍|면|동)(?=\\s|$)");
     private static final Pattern PRIVATE = Pattern.compile("(?:https?://|@|\\d{3}[- .]?\\d{3,4}[- .]?\\d{4})");
     private final GeoSearchService geo;
     private final KoreanStores stores;
@@ -54,7 +55,12 @@ public class CandidateLocator {
         }
         // 같은 건물에 여러 매장이 있는 경우, 좌표만 일치한 다른 상호를 확정하지 않는다.
         if (!sameName(name, found.name())) return point;
-        return point.approximate() ? forReview(found) : found;
+        // 상호가 없는 좌표 링크도 검색 결과의 좌표로 옮기지 않는다.
+        if (!point.approximate() && localName.isBlank()) {
+            return new Location(found.name(), found.address(), point.lat(), point.lon(), country, found.source(),
+                    point.timezone(), false, point.url());
+        }
+        return point.approximate() ? found.forReview() : found;
     }
 
     public List<Location> locate(String name, String areaHint, String city, String countryCode, double lat, double lon) {
@@ -67,15 +73,19 @@ public class CandidateLocator {
      */
     public List<Location> locate(String name, String areaHint, String clueText, String city, String countryCode, double lat, double lon) {
         List<String> clues = dev.planpick.sns.AreaNames.clues(clueText);
-        List<Location> found = locateByHint(name, areaHint, city, countryCode, lat, lon);
+        boolean japan = "JP".equals(countryCode) && areaHint != null;
+        String hint = japan ? JapaneseAddressLookup.withoutAccess(areaHint) : areaHint;
+        List<Location> found = locateByHint(name, hint, city, countryCode, lat, lon);
         if (clues.isEmpty() || found.isEmpty()) return found.stream().limit(3).toList();
         java.util.function.ToIntFunction<Location> score = p -> {
             String address = NameMatcher.normalize(p.address() + " " + p.name());
             return (int) clues.stream().filter(c -> address.contains(NameMatcher.normalize(c.replaceFirst("역$", "")))).count();
         };
-        List<Location> ordered = found.stream()
-                .sorted(java.util.Comparator.comparingInt(score).reversed()).toList();
-        if (score.applyAsInt(ordered.getFirst()) == 0) return ordered.stream().limit(3).map(CandidateLocator::forReview).toList();
+        // 명시된 번지가 있으면 근처 역 이름이 번지보다 우선할 수 없다.
+        var order = java.util.Comparator.comparingInt(score).reversed();
+        if (japan) order = LocationRanking.lotFirst(hint, order);
+        List<Location> ordered = found.stream().sorted(order).toList();
+        if (score.applyAsInt(ordered.getFirst()) == 0) return ordered.stream().limit(3).map(Location::forReview).toList();
         return ordered.stream().limit(3).toList();
     }
 
@@ -97,22 +107,31 @@ public class CandidateLocator {
                     .filter(p -> p.address().contains(road.group(1)))
                     .filter(p -> region.isEmpty() || matchesRegion(region, p.address()))
                     .filter(p -> !contradictsDistrict(districtName, p.address()))
-                    .filter(p -> p.approximate() || sameBuilding(road, p.address())).toList();
+                    .filter(p -> p.approximate() || sameBuilding(road, p.address()))
+                    .map(p -> conflictingName(name, p) ? p.forReview() : p).toList();
             return ranked(locations, origin, name, hint);
         }
         boolean hasNumber = !domestic && hint.matches(".*[0-9０-９].*");
         if (geo.usesProvider(countryCode)) {
             if (hasNumber && !PRIVATE.matcher(hint).find()) {
-                var geocoded = ranked(geo.preferred(hint, countryCode, "address", null, null), origin, name, hint);
+                var points = geo.preferred(hint, countryCode, "address", null, null);
+                var geocoded = ranked(points, origin, name, hint);
                 if (!geocoded.isEmpty()) return geocoded;
             }
             // 링크 검색은 숙소 이름·정확한 좌표·본문을 보내지 않는다. 가까운 지점은 로컬에서 다시 비교한다.
-            var places = geo.preferred(name, countryCode, "place", Math.round(lat * 100) / 100.0,
+            var candidates = geo.preferred(name, countryCode, "place", Math.round(lat * 100) / 100.0,
                     Math.round(lon * 100) / 100.0).stream()
                     .filter(p -> !domestic || matchesRegion(city, p.address()))
+                    .filter(p -> distance(origin, p) <= 100).toList();
+            var places = candidates.stream()
                     .filter(p -> plausible(name, p.name(), domestic))
-                    .map(p -> hasNumber || !sameName(name, p.name()) ? forReview(p) : p)
+                    .map(p -> hasNumber || !sameName(name, p.name()) ? p.forReview() : p)
                     .toList();
+            if (domestic && places.isEmpty()) {
+                // '지역+상호+음식 접미사' 형태는 주소의 행정구역과 상호가 함께 맞을 때만 제안한다.
+                places = candidates.stream().filter(p -> localAlias(name, p))
+                        .map(Location::forReview).toList();
+            }
             var recommended = ranked(places, origin, name, hint);
             if (!recommended.isEmpty()) return recommended;
         }
@@ -139,7 +158,7 @@ public class CandidateLocator {
                 .filter(p -> sameName(name, p.name())).toList();
         // 원문에 번지가 있는데 이름만 맞은 경우에는 다른 지점일 수 있다.
         return ranked(hits, origin, name, hint).stream()
-                .map(p -> hasNumber ? forReview(p) : p).toList();
+                .map(p -> hasNumber ? p.forReview() : p).toList();
     }
 
     private static boolean plausible(String name, String result, boolean domestic) {
@@ -148,6 +167,26 @@ public class CandidateLocator {
         if (a.equals(b) || a.length() >= 2 && b.contains(a) || NameMatcher.similarity(a, b) >= 0.60) return true;
         // 해외 상호의 한글 음차와 현지어는 문자 비교가 어렵다. 반드시 확인할 후보로만 제안한다.
         return !domestic && a.matches(".*[가-힣].*") != b.matches(".*[가-힣].*");
+    }
+
+    public static boolean conflictingName(String name, Location result) {
+        if (result.name().isBlank() || result.name().equals(result.address())) return false;
+        String expected = NameMatcher.normalize(name);
+        String building = NameMatcher.normalize(result.name());
+        // 카카오 주소 검색은 가게 대신 입점 건물명을 돌려주기도 한다.
+        return !building.equals(expected) && !(building.length() >= 3 && expected.contains(building));
+    }
+
+    private static boolean localAlias(String name, Location result) {
+        String core = NameMatcher.normalize(result.name()).replaceFirst("(?:본점|직영점)$", "");
+        if (core.length() < 4) return false;
+        String input = NameMatcher.normalize(name);
+        var district = LOCALITY.matcher(result.address());
+        while (district.find()) {
+            String prefix = district.group(1) + core;
+            if (input.startsWith(prefix) && input.length() - prefix.length() <= 1) return true;
+        }
+        return false;
     }
 
     private static boolean contradictsDistrict(String district, String address) {
@@ -199,20 +238,17 @@ public class CandidateLocator {
 
     private static List<Location> ranked(List<Location> items, GeoPoint origin, String name, String hint) {
         List<Location> unique = new ArrayList<>();
+        var order = LocationRanking.order(name, hint, origin);
+        if (!items.isEmpty() && "JP".equals(items.getFirst().countryCode())) order = LocationRanking.lotFirst(hint, order);
         items.stream().filter(p -> distance(origin, p) <= 100)
-                .sorted(LocationRanking.order(name, hint, origin))
+                .sorted(order)
                 .forEach(p -> {
                     // 주소가 시·군까지밖에 없는 검색 결과는 서로 다른 지점일 수 있다.
                     GeoPoint here = new GeoPoint(p.lat(), p.lon());
                     if (unique.stream().noneMatch(other -> distance(here, other) < 0.02)) unique.add(p);
                 });
         boolean ambiguous = unique.size() > 1;
-        return unique.stream().limit(8).map(p -> ambiguous ? forReview(p) : p).toList();
-    }
-
-    private static Location forReview(Location p) {
-        return new Location(p.name(), p.address(), p.lat(), p.lon(), p.countryCode(), p.source(), p.timezone(),
-                true, p.url());
+        return unique.stream().limit(8).map(p -> ambiguous ? p.forReview() : p).toList();
     }
 
     private static double distance(GeoPoint origin, Location p) {

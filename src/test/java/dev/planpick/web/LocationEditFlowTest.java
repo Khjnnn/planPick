@@ -100,6 +100,27 @@ class LocationEditFlowTest {
     }
 
     @Test
+    void firstCoordinateOnlyPinDoesNotInheritThePostAddress() throws Exception {
+        String base = "/api/trips/" + trip();
+        String oldAddress = "부산 수영구 광안해변로 219";
+        JsonNode original = call(post(base + "/sources"), mapper.createObjectNode()
+                .put("pastedText", "📍 예시바다카페\n주소: " + oldAddress)).at("/candidates/0");
+        assertThat(original.path("areaHint").asText()).contains("광안해변로");
+        String cid = original.path("id").asText();
+        call(post(base + "/places"), pin("예시바다카페", 35.099, 129.030, "").put("candidateId", cid).put("dayNo", 1));
+        JsonNode saved = call(get(base), null);
+        assertThat(candidate(saved, cid).path("areaHint").asText()).isEmpty();
+        assertThat(saved.path("locations").path(cid).path("status").asText()).isEqualTo("CHECK");
+        assertThat(saved.path("locations").path(cid).path("matches")).isEmpty();
+        var manual = mapper.createObjectNode().put("apply", true);
+        manual.set("entries", saved.at("/manual/entries"));
+        call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(base + "/manual"), manual);
+        call(post(base + "/confirm"), mapper.createObjectNode());
+        String days = call(get(base + "/summary"), null).path("days").toString();
+        assertThat(days).contains("위치 확인 필요").doesNotContain("광안해변로");
+    }
+
+    @Test
     void addingAnotherPlaceKeepsEarlierPlaceAndGivesNewId() throws Exception {
         String id = trip();
         JsonNode t = call(post("/api/trips/" + id + "/places"), pin("남포 예시카페", 35.097, 129.030, "부산 중구 남포동 1234").put("dayNo", 1));

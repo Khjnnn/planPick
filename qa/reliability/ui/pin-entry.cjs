@@ -1,0 +1,41 @@
+// 직접 찍은 위치의 이름과 최초 후보 핀, 숙소 주소를 각각 검증한다.
+const {setup,go,results}=require('./lib.cjs');
+const assert=require('node:assert/strict');
+go(async(b,w)=>{
+  const {p,click,fill,data}=await setup(b,w,()=>[results[0]]);
+  await fill('arrivalDate','2026-12-23'); await fill('departureDate','2026-12-23');
+  await fill('arrivalTime','08:30'); await fill('departureTime','20:00');
+  await p.check('input[name=baseKind][value=PLACE]');
+  if(!await p.isVisible('#lat')) await click('#pin');
+  await fill('lat','35.155'); await fill('lon','129.115');
+  await p.locator('#hotel').pressSequentially('공원 앞');await p.locator('#hotel').blur();
+  assert.equal(+await p.inputValue('#lat'),35.155);
+  assert.equal(+await p.inputValue('#lon'),129.115);
+  await click('#demo');
+  await fill('hotel','남포'); await click('#findHotel');
+  await click('#hotelResults button');
+  assert.match(await p.innerText('#chosenAddress'),/남포동/);
+  await fill('hotelCoords','35.158,129.161'); await click('#useHotelCoords');
+  assert.doesNotMatch(await p.innerText('#chosenAddress'),/남포동/);
+  await click('#save'); await click('#manualMode');
+  assert(!(await data()).bookings.some(x=>x.address?.includes('남포동')));
+  await fill('pasted','📍 카페 파도정원\n주소: 부산 수영구 광안해변로 219');
+  await click('#extract');
+  const card=p.locator('.candidate').filter({hasText:'카페 파도정원'}).first();
+  const boundaries=await p.evaluate(()=>['부산 중구 광장로 123','부산 중구 광장로 12-1','부산 중구 광장로 12 3층']
+    .map(h=>sameAddressBase(h,'부산 중구 광장로 12')));
+  assert.deepEqual(boundaries,[false,false,true]);
+  await card.locator('[data-resolve]').first().click();
+  await p.locator('#wait').waitFor({state:'hidden'});
+  await fill('placeCoords',w<800?'https://www.google.com/maps/@35.099,129.030,17z':'35.099,129.030'); await click('#usePlaceCoords');
+  await click('#manualForm .primary');
+  const t=await data(), c=t.candidates.find(x=>x.name.includes('파도정원'));
+  assert.equal(c.lat,35.099);
+  assert.equal(c.lon,129.030);
+  assert.equal(c.areaHint,'');
+  assert.equal(t.locations[c.id].status,'CHECK');
+  assert.doesNotMatch(await card.innerText(),/광안해변로/);
+  assert.match(await card.innerText(),/확인 필요/);
+  await p.close();
+  console.log(w,'첫 이름, 숙소 좌표 변경, 첫 핀 검증 통과');
+});

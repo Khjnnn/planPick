@@ -198,7 +198,7 @@ public class TourApiPlaceProvider implements PlaceProvider {
         }
         PlaceCategory category = category(item.path("contenttypeid").asText(""));
         boolean indoor = category == PlaceCategory.CULTURE || category == PlaceCategory.FOOD
-                || category == PlaceCategory.SHOPPING || category == PlaceCategory.CAFE;
+                || category == PlaceCategory.SHOPPING || category == PlaceCategory.CAFE || category == PlaceCategory.HOTEL;
         return new Place(
                 "tour-" + contentId,
                 item.path("title").asText(),
@@ -217,6 +217,7 @@ public class TourApiPlaceProvider implements PlaceProvider {
         return switch (contentTypeId) {
             case "14" -> PlaceCategory.CULTURE;
             case "28" -> PlaceCategory.NATURE;
+            case "32" -> PlaceCategory.HOTEL;
             case "38" -> PlaceCategory.SHOPPING;
             case "39" -> PlaceCategory.FOOD;
             default -> PlaceCategory.ATTRACTION;
@@ -230,6 +231,7 @@ public class TourApiPlaceProvider implements PlaceProvider {
         return switch (category) {
             case CULTURE -> "14";
             case FOOD, CAFE -> "39";
+            case HOTEL -> "32";
             case SHOPPING -> "38";
             case NATURE -> "28";
             case ATTRACTION, NIGHTVIEW -> "12";

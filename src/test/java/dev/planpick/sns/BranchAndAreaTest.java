@@ -32,9 +32,17 @@ class BranchAndAreaTest {
         assertThat(AreaNames.outsideDestination("강릉", "강원 강릉시 경강로 1")).isEmpty();
         assertThat(AreaNames.outsideDestination("부산", "부산 해운대구 중동 1")).isEmpty();
         assertThat(AreaNames.outsideDestination("부산광역시", "울산 남구 삼산로 1")).isEqualTo("울산");
-        assertThat(AreaNames.outsideDestination("제주", "제주특별자치도 서귀포시 중문로 1")).isEqualTo("서귀포");
+        assertThat(AreaNames.outsideDestination("제주", "제주특별자치도 서귀포시 중문로 1")).isEmpty();
+        assertThat(AreaNames.outsideDestination("제주도", "제주특별자치도 서귀포시 중문로 1")).isEmpty();
+        assertThat(AreaNames.outsideDestination("제주시", "제주특별자치도 서귀포시 중문로 1")).isEqualTo("서귀포");
         assertThat(AreaNames.outsideDestination("후쿠오카", "Tenjin 3 Chome")).isEmpty();
         assertThat(AreaNames.outsideDestination("부산", "")).isEmpty();
+    }
+
+    @Test
+    void separatesConditionalVerbEndingsFromSearchHints() {
+        assertThat(AreaNames.clues("있었으면 주문하면 생각하면 보려면 자갈치역 근처 한경면 서면"))
+                .containsExactly("자갈치역", "한경면");
     }
 
     @Test

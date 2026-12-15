@@ -19,7 +19,14 @@ final class LocationRanking {
     static List<Location> search(List<Location> items, String query, Double lat, Double lon) {
         if (items.size() < 2) return items;
         GeoPoint origin = lat == null ? null : new GeoPoint(lat, lon);
-        return items.stream().sorted(order(query, "", origin)).toList();
+        var order = order(query, "", origin);
+        if ("JP".equals(items.getFirst().countryCode())) order = lotFirst(query, order);
+        return items.stream().sorted(order).toList();
+    }
+
+    static Comparator<Location> lotFirst(String address, Comparator<Location> then) {
+        return JapaneseAddressLookup.lot(address)
+                .map(lot -> Comparator.comparing(lot::matches).reversed().thenComparing(then)).orElse(then);
     }
 
     static Comparator<Location> order(String query, String area, GeoPoint origin) {

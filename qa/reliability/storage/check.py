@@ -18,7 +18,7 @@ HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def api(base, path, body=None, method=None):
-    payload = None if body is None else json.dumps(body).encode()
+    payload = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
     request = urllib.request.Request(base + path, data=payload, method=method,
                                      headers={"Content-Type": "application/json"})
     try:
@@ -38,14 +38,22 @@ def ok(base, path, body=None):
 
 
 @contextmanager
-def server(jar, work, data):
+def server(jar, work, data, *, claude_probe=None):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     base = f"http://127.0.0.1:{port}/api/"
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "SYSTEMROOT", "WINDIR",
                                       "TEMP", "TMP", "TMPDIR", "LANG") if k in os.environ}
-    cmd = ["java", "-Dplanpick.offline=true", f"-Dplanpick.store.dir={data}",
+    mode = "jvm"
+    if claude_probe:
+        mode, port_sink = claude_probe
+        env.update(ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port_sink}", ANTHROPIC_API_KEY="probe-dummy",
+                   FACT_CHECK_WEB_SEARCH="true")
+        if mode == "env":
+            env["PLANPICK_OFFLINE"] = "true"
+    offline = ["-Dplanpick.offline=true"] if mode == "jvm" else []
+    cmd = ["java", *offline, f"-Dplanpick.store.dir={data}",
            f"-Duser.home={work}", "-Dhttp.proxyHost=127.0.0.1", "-Dhttp.proxyPort=1",
            "-Dhttps.proxyHost=127.0.0.1", "-Dhttps.proxyPort=1", "-jar", str(jar),
            "--server.address=127.0.0.1", f"--server.port={port}",
@@ -107,6 +115,23 @@ def run(jar, work):
         imported = ok(base, "trips/import", snapshot)
         check("valid backup imported independently", imported["id"] != original["id"]
               and imported["constraints"] == original["constraints"])
+        saved_file = data / (original["id"] + ".json")
+        saved_file.rename(work / "moved.bak")
+        status, result = api(base, "trips/" + original["id"] + "/save", {})
+        check("explicit save recreates missing file", status == 200 and saved_file.is_file()
+              and result["storage"]["state"] == "SAVED")
+        if saved_file.is_file():
+            before_change = saved_file.read_bytes()
+            external = before_change + b"\n "
+            saved_file.write_bytes(external)
+            status, result = api(base, "trips/" + original["id"] + "/save", {})
+            check("external change not overwritten", status == 503 and result.get("code") == "SAVE_FAILED"
+                  and saved_file.read_bytes() == external)
+            saved_file.write_bytes(before_change)
+        for tail in (b"garbage", b"{", b"{}", b"null", b"\n[]", b"\n0"):
+            before = len(ok(base, "trips"))
+            status, _ = api(base, "trips/import", json.dumps(snapshot).encode() + tail)
+            check("reject trailing backup data " + repr(tail), status == 400 and len(ok(base, "trips")) == before)
         for name, change in [("missing confirmed run", dict(status="CONFIRMED", confirmedRun=None)),
                              ("unknown version", dict(version=928))]:
             before = len(ok(base, "trips"))

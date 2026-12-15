@@ -47,7 +47,8 @@ public record OpeningHours(LocalTime opens, LocalTime closes, LocalTime breakSta
 
     public static OpeningHours parse(String text) {
         if (text == null || text.isBlank()) return new OpeningHours(null, null, null, null, null, Set.of());
-        String s = text.replace(' ', ' ');
+        // 시각 앞의 익일 표시는 심야 영업에서 닫는 시각과 마지막 주문에도 쓰인다.
+        String s = text.replace(' ', ' ').replaceAll("(?:翌日?|익일|다음\\s*날|새벽)\\s*(?=\\d{1,2}[:：時시])", "");
         LocalTime bs = null, be = null, lo = null;
         Matcher b = BREAK.matcher(s);
         if (b.find()) {

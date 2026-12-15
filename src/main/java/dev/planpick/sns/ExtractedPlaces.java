@@ -19,7 +19,7 @@ public class ExtractedPlaces {
         @JsonPropertyDescription("가게나 장소의 이름. 글에 쓰인 그대로")
         public String name;
 
-        @JsonPropertyDescription("ATTRACTION, CULTURE, NATURE, FOOD, CAFE, SHOPPING, NIGHTVIEW 중 하나")
+        @JsonPropertyDescription("ATTRACTION, CULTURE, NATURE, FOOD, CAFE, SHOPPING, NIGHTVIEW, HOTEL 중 하나")
         public String category;
 
         @JsonPropertyDescription("원문에 나온 이 장소의 전체 주소. 주소가 없으면 원문에 있는 동네·역 이름, 이마저 없으면 빈 문자열")

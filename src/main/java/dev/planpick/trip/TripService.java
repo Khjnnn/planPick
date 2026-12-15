@@ -140,6 +140,11 @@ public class TripService {
         TripSnapshot snap = s.snapshot();
         TripStore.SaveResult result = store.store(snap);
         if (result == TripStore.SaveResult.WRITTEN) s.updatedAt = snap.savedAt();
+        if (result == TripStore.SaveResult.CONFLICT) {
+            s.saveError = "저장된 파일이 외부에서 변경되어 덮어쓰지 않았어요. 현재 여행을 백업한 뒤 서버를 다시 켜고, "
+                    + "백업을 새 여행으로 가져와 두 내용을 비교해 주세요.";
+            return TripStore.SaveResult.FAILED;
+        }
         s.saveError = result == TripStore.SaveResult.FAILED ? SAVE_FAILED : null;
         return result;
     }
@@ -510,19 +515,27 @@ public class TripService {
             String address = input.address() == null ? "" : input.address().strip();
             boolean moved = editing && Distance.km(Destination.point(source.lat(), source.lon()), pin.point()) > MOVE_KEEPS_ADDRESS_KM;
             if (moved && address.equals(source.areaHint())) address = "";
-            boolean review = input.needsReview() || moved && address.isBlank();
+            // 미확정 후보의 첫 핀에는 비교할 이전 좌표가 없다. 검색 결과를 선택하지 않았다면 원문 주소를 복원하지 않는다.
+            boolean pinWithoutAddress = address.isBlank() && (moved
+                    || !editing && source != null && !source.areaHint().isBlank());
+            boolean review = input.needsReview() || pinWithoutAddress;
             Candidate result = choice(pin, targetId, address).withSelected(selected);
             if (previous != null) result = result.withSourcesFrom(previous);
             if (source != null && source != previous) result = result.withSourcesFrom(source);
             // 출처 정보는 이어 받되, 멀리 옮긴 핀에 예전 주소가 다시 붙지 않게 한다.
-            if (moved && address.isBlank()) result = result.withAreaHint("");
+            if (pinWithoutAddress) result = result.withAreaHint("");
 
             if ((addToAuto && (previous == null || !previous.selected())) || (changed && selected)) s.invalidatePlan();
             else s.revision++;
             s.places.save(pin);
             if (source != null && !targetId.equals(source.id())) s.candidates.remove(source.id());
             s.candidates.put(targetId, result);
-            retainLocation(s, source, targetId, pin, review, alternatives);
+            if (pinWithoutAddress) {
+                if (source != null) s.locations.remove(source.id());
+                s.locations.put(targetId, new Views.Lookup("CHECK", List.of()));
+            } else {
+                retainLocation(s, source, targetId, pin, review, alternatives);
+            }
             if (preview != null) s.manual = new Views.ManualDraft(List.copyOf(draft), planView(s, preview));
             return view(s);
         }
@@ -1143,6 +1156,10 @@ public class TripService {
     // ---------- 여행 중: 다음 장소 ----------
 
     public Views.NextStopView next(String id, int dayNo, LocalTime now, Double lat, Double lon) {
+        return next(id, dayNo, null, now, lat, lon);
+    }
+
+    public Views.NextStopView next(String id, int dayNo, LocalDate observedDate, LocalTime now, Double lat, Double lon) {
         TripSession s = session(id);
         synchronized (s) {
             if (s.status != TripSession.Status.CONFIRMED) {
@@ -1152,7 +1169,13 @@ public class TripService {
             Views.DayView day = plan.days().stream().filter(d -> d.dayNo() == dayNo).findFirst()
                     .orElseThrow(() -> new NotFoundException(dayNo + "일차가 없습니다."));
             LocalDate date = LocalDate.parse(day.date());
-            LocalTime t = now == null ? LocalTime.now(s.destination.zone()).withSecond(0).withNano(0) : now;
+            // 시각만 주면 해당 일차를 미리 본다. 실시간 안내는 자정을 지나도 여행지의 현재 날짜를 유지한다.
+            if (observedDate != null && (now == null || observedDate.getYear() < 1 || observedDate.getYear() > 9999)) {
+                throw new IllegalArgumentException("여행지의 현재 날짜와 시각을 함께 확인해 주세요.");
+            }
+            LocalDateTime observed = now == null ? LocalDateTime.now(s.destination.zone()).withSecond(0).withNano(0)
+                    : (observedDate == null ? date : observedDate).atTime(now);
+            LocalTime t = observed.toLocalTime();
             Set<String> finished = s.finishedOn(dayNo);
             Set<String> skipped = s.skipped.getOrDefault(dayNo, Set.of());
             if ((lat == null) != (lon == null) || lat != null && (!Double.isFinite(lat) || !Double.isFinite(lon)
@@ -1184,10 +1207,11 @@ public class TripService {
                 // 방문지를 다 마쳐도 숙소나 귀가 지점에 닿기 전까지는 끝난 것이 아니다. 복귀 구간과 도착 예상을 보여 준다.
                 PlanningContext endCtx = context(s);
                 LocalTime from0 = endCtx.windowStart(date);
-                LocalDateTime leaveAt = date.atTime(from0 != null && t.isBefore(from0) && day.stops().isEmpty() ? from0 : t);
+                LocalDateTime leaveAt = from0 != null && day.stops().isEmpty() && observed.isBefore(date.atTime(from0))
+                        ? date.atTime(from0) : observed;
                 Views.ReturnView back = here == null ? null
-                        : returnTrip(s, endCtx, date, scenarioFor(s, date), label, here, leaveAt);
-                String tip = day.stops().isEmpty() ? "이날은 예정된 방문지가 없어요."
+                        : returnTrip(s, endCtx, date, scenarioFor(s, date), label, here, leaveAt, observed);
+                String tip = day.stops().isEmpty() ? "이날은 예정된 방문지가 없어요." + (back == null ? "" : " " + back.message())
                         : back == null ? "남은 방문지는 없어요. 돌아갈 곳이 정해지지 않아 귀가 시간을 계산하지 못했어요."
                         : "남은 방문지는 없고 귀가가 남았어요. " + back.message();
                 return new Views.NextStopView(dayNo, day.date(), t.toString(), label,
@@ -1200,7 +1224,7 @@ public class TripService {
             GeoPoint from = here;
             PlanningContext ctx = context(s);
             LocalTime earliest = ctx.windowStart(date);
-            LocalDateTime clock = date.atTime(t.isBefore(earliest) ? earliest : t);
+            LocalDateTime clock = observed.isBefore(date.atTime(earliest)) ? date.atTime(earliest) : observed;
             Views.LegView firstLeg = null;
             OpeningHours.Visit firstVisit = null;
             String firstEta = null;
@@ -1244,7 +1268,7 @@ public class TripService {
                 from = to;
                 clock = end;
             }
-            Views.ReturnView back = returnTrip(s, ctx, date, scenario, remaining.get(remaining.size() - 1).name(), from, clock);
+            Views.ReturnView back = returnTrip(s, ctx, date, scenario, remaining.get(remaining.size() - 1).name(), from, clock, observed);
             String tip = firstVisit != null && !firstVisit.ok() ? visitTip(remaining.get(0).name(), firstVisit)
                     : tip(delay, retimed, remaining);
             if (back != null && back.late() && firstVisit != null && firstVisit.ok()) {
@@ -1258,7 +1282,7 @@ public class TripService {
 
     /** 마지막 장소에서 숙소나 귀가 지점까지 가는 구간. 출발 교통편이 있는 날이면 준비 여유와 지연을 함께 계산한다. */
     private Views.ReturnView returnTrip(TripSession s, PlanningContext ctx, LocalDate date, MoveScenario scenario,
-                                        String fromName, GeoPoint from, LocalDateTime leaveAt) {
+                                        String fromName, GeoPoint from, LocalDateTime leaveAt, LocalDateTime observed) {
         TravelConstraints c = ctx.constraints();
         GeoPoint home = c.returnPoint(date);
         if (home == null || from == null) return null;
@@ -1275,7 +1299,11 @@ public class TripService {
             String mode = c.departureMode().label();
             String when = spoken(date, eta);
             String message;
-            if (eta.isAfter(departure)) {
+            if (observed.isAfter(departure)) {
+                message = mode + " 출발 예정 시각(" + spoken(date, departure) + ")이 "
+                        + java.time.Duration.between(departure, observed).toMinutes() + "분 지났어요. "
+                        + name + " 도착 예상은 " + when + "이에요. 교통편 변경을 확인해 주세요.";
+            } else if (eta.isAfter(departure)) {
                 message = name + " 도착 예상은 " + when + "이고 " + mode + " 출발 시각은 " + spoken(date, departure)
                         + "이에요. 이대로면 타야 할 교통편을 놓칠 수 있어요. 더 빠른 이동 수단을 고르거나 교통편 변경을 확인해 주세요.";
             } else if (late > 0) {
@@ -1333,9 +1361,14 @@ public class TripService {
 
     public Views.NextStopView markStop(String id, int dayNo, String placeId, LocalTime now, Double lat, Double lon,
                                        boolean skipped) {
+        return markStop(id, dayNo, placeId, null, now, lat, lon, skipped);
+    }
+
+    public Views.NextStopView markStop(String id, int dayNo, String placeId, LocalDate observedDate, LocalTime now, Double lat, Double lon,
+                                       boolean skipped) {
         TripSession s = session(id);
         synchronized (s) {
-            Views.NextStopView before = next(id, dayNo, now, lat, lon);
+            Views.NextStopView before = next(id, dayNo, observedDate, now, lat, lon);
             if (before.next() == null || !before.next().placeId().equals(placeId)) {
                 throw new IllegalStateException("현재 안내 중인 장소만 완료하거나 건너뛸 수 있어요.");
             }
@@ -1349,14 +1382,14 @@ public class TripService {
                 if (skipped) s.skipped.getOrDefault(dayNo, new java.util.HashSet<>()).remove(placeId);
                 throw new StorageException(SAVE_FAILED_RETRY);
             }
-            return next(id, dayNo, now, lat, lon);
+            return next(id, dayNo, observedDate, now, lat, lon);
         }
     }
 
     public Views.NextStopView resetDay(String id, int dayNo) {
         TripSession s = session(id);
         synchronized (s) {
-            next(id, dayNo, null, null, null);
+            next(id, dayNo, null, null, null, null);
             Set<String> done = new LinkedHashSet<>(s.finishedOn(dayNo));
             Set<String> passed = s.skipped.remove(dayNo);
             s.finishedOn(dayNo).clear();
@@ -1365,7 +1398,7 @@ public class TripService {
                 if (passed != null) s.skipped.put(dayNo, passed);
                 throw new StorageException(SAVE_FAILED_RETRY);
             }
-            return next(id, dayNo, null, null, null);
+            return next(id, dayNo, null, null, null, null);
         }
     }
 

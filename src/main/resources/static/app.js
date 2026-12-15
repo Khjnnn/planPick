@@ -26,7 +26,7 @@ const AREAS = {
   부산: {'해운대':[35.16,129.16], '광안리':[35.154,129.119], '서면':[35.157,129.059],
     '부산역':[35.115,129.042], '남포동':[35.098,129.032], '송도':[35.076,129.017], '기장':[35.244,129.217]}
 };
-const category = {ATTRACTION:'명소', CULTURE:'문화', NATURE:'자연', FOOD:'식당', CAFE:'카페', SHOPPING:'쇼핑', NIGHTVIEW:'야경'};
+const category = {ATTRACTION:'명소', CULTURE:'문화', NATURE:'자연', FOOD:'식당', CAFE:'카페', SHOPPING:'쇼핑', NIGHTVIEW:'야경', HOTEL:'숙소'};
 const fmt = t => t?.slice(11,16);
 const pretty = t => `${+t.slice(5,7)}월 ${+t.slice(8,10)}일 ${fmt(t)}`;
 
@@ -256,7 +256,7 @@ $('reservations').onchange=e=>{
     }
     setPicker();
   }
-  if(['lat','lon'].includes(e.target.id)) {drawPin();showAddress();}
+  if(['lat','lon'].includes(e.target.id)) {markHotelPin();drawPin();}
   preview();
 };
 $('reservations').addEventListener('invalid',e=>{
@@ -665,7 +665,7 @@ $('manualForm').onsubmit=e=>{
 // 핀만 옮길 때 기존 주소는 같은 건물(60m 이내)일 때만 이어 쓴다. 멀리 옮기면 비워 두고 '위치 확인 필요'로 남긴다.
 function keptAddress(c,lat,lon){
   if(!c?.areaHint) return '';
-  if(!c.placeId) return c.areaHint;
+  if(!c.placeId) return '';
   return distanceTo(c,{lat,lon})<=0.06?c.areaHint:'';
 }
 $('placeLat').onchange=$('placeLon').onchange=()=>{unconfirmedOptions=[];placeAddress='';$('placeAccuracy').textContent='';drawPin(true);};
@@ -802,13 +802,32 @@ function nextPanel() {
   $('panel').innerHTML=`<div class="panel"><div class="pair">
     <label>안내 날짜<select id="nDay">${trip.plan.days.map(d=>`<option value="${d.dayNo}">${d.dayNo}일차 · ${d.date}</option>`).join('')}</select></label>
     <label>현재 시각 (${esc(trip.destination.timezone)})<input type="time" id="now" required></label></div>
+    <label class="choice"><input type="checkbox" id="previewDay">선택한 일정 날짜로 미리 보기</label>
+    <p class="hint" id="guideDate"></p>
     <div class="actions"><button id="gps" class="outline">현재 위치 사용</button><button class="primary" id="go">다음 장소 보기</button></div>
     <div id="nextResult" aria-live="polite"></div></div>`;
   $('nDay').value=today?.dayNo||dayNo;
   $('now').value=fmt(localNow(trip.destination.timezone));
   const base=()=>url('/days/'+val('nDay'));
   const clear=()=>$('nextResult').replaceChildren();
-  $('nDay').onchange=$('now').oninput=clear;
+  let edited=false;
+  const guideClock=()=>{
+    const local=localNow(trip.destination.timezone);
+    if(!edited) $('now').value=fmt(local);
+    const preview=$('previewDay').checked;
+    const date=preview?trip.plan.days.find(d=>d.dayNo===+val('nDay')).date:local.slice(0,10);
+    $('guideDate').textContent=(preview?'일정 미리 보기 · ':'여행지 현지 날짜 · ')+date;
+    return {now:val('now'),...(preview?{}:{date})};
+  };
+  const selectDay=()=>{
+    const date=trip.plan.days.find(d=>d.dayNo===+val('nDay')).date;
+    $('previewDay').checked=date>localNow(trip.destination.timezone).slice(0,10);
+    guideClock();clear();
+  };
+  $('nDay').onchange=selectDay;
+  $('previewDay').onchange=()=>{guideClock();clear();};
+  $('now').oninput=()=>{edited=true;clear();};
+  selectDay();
   $('gps').onclick=()=>run('위치를 확인하고 있어요',async()=>{
     if(pos) {pos=null;}
     else {
@@ -823,6 +842,7 @@ function nextPanel() {
     clear();
   });
   const show=n=>{
+    const preview=$('previewDay').checked;
     const back=n.returnTrip;
     const backHtml=back?`<div class="returnTrip"><h3>${esc(back.name)}(으)로 이동 · ${esc(back.eta)} 도착 예상</h3>${leg(back.leg)}
        <p class="${back.late?'bad':'notice'}">${esc(back.message)}</p></div>`:'';
@@ -830,14 +850,16 @@ function nextPanel() {
       `<p>${esc(n.currentLabel)}에서 이동 · ${esc(n.eta)} 도착 예상</p>
        <h2>${esc(n.next.name)}</h2>${leg(n.leg)}
        <p class="notice">${esc(n.tip)}</p>
-       <div class="actions"><button id="done" class="primary">방문 완료</button><button id="skip" class="outline">건너뛰기</button></div>
+       ${preview?'':'<div class="actions"><button id="done" class="primary">방문 완료</button><button id="skip" class="outline">건너뛰기</button></div>'}
        <table><thead><tr><th>장소</th><th>예정</th><th>다시 계산</th></tr></thead><tbody>
        ${n.remaining.map(r=>`<tr><td>${esc(r.name)}</td><td>${esc(r.plannedStart)}</td><td>${esc(r.newStart)}–${esc(r.newEnd)}
         ${r.status==='OK'?'':`<p class="bad">${esc(r.status)}</p>`}</td></tr>`).join('')}</tbody></table>${backHtml}`) +
-       '<div class="actions"><button id="resetDay" class="plain">이날 방문 기록 초기화</button></div>';
+       (preview?'<p class="hint">미리 보기 중에는 방문 기록이 바뀌지 않아요. 실제 방문을 기록하려면 미리 보기를 해제하세요.</p>':
+        '<div class="actions"><button id="resetDay" class="plain">이날 방문 기록 초기화</button></div>');
+    if(preview) return;
     const mark=skipped=>run('남은 시간을 계산하고 있어요',async()=>{
       const result=await api(base()+'/stops/'+encodeURIComponent(n.next.placeId)+'/done','POST',
-        {now:val('now'),skipped,...(skipped?pos:null)});
+        {...guideClock(),skipped,...(skipped?pos:null)});
       if(!skipped){pos=null;$('gps').textContent='현재 위치 사용';}
       show(result);
     });
@@ -851,7 +873,7 @@ function nextPanel() {
       });
     };
   };
-  const go=async()=>show(await api(base()+'/next?'+new URLSearchParams({now:val('now'),...pos})));
+  const go=async()=>show(await api(base()+'/next?'+new URLSearchParams({...guideClock(),...pos})));
   $('go').onclick=()=>{if($('now').reportValidity())run('남은 시간을 계산하고 있어요',go);};
 }
 
@@ -872,7 +894,7 @@ function drawPin(custom=false){
       coords.value='';
       lat.value=y.toFixed(6);
       lon.value=x.toFixed(6);
-      if(!custom) showAddress();
+      if(!custom) markHotelPin();
       else { unconfirmedOptions=[]; placeAddress=''; $('placeAccuracy').textContent=''; }
       drawPin(custom);
     }

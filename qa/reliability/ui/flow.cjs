@@ -158,6 +158,12 @@ async function flow(browser, width) {
     // 9) 다음 장소: 1일차 시작 시각 기준 첫 장소 → 방문 완료 → 다음 장소
     await click('[data-tab="next"]');
     await p.selectOption('#nDay', '1');
+    await p.check('#previewDay');
+    await p.fill('#now', nowAt);
+    await click('#go');
+    assert.equal(await p.innerText('#nextResult h2'), '가상물결식당');
+    assert.equal(await p.locator('#done,#skip,#resetDay').count(), 0, '미리보기에서는 방문 기록 변경 불가');
+    await p.uncheck('#previewDay');
     await p.fill('#now', nowAt);
     await click('#go');
     assert.equal(await p.innerText('#nextResult h2'), '가상물결식당', '다음 장소 안내');

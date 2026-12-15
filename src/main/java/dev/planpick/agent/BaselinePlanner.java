@@ -470,7 +470,7 @@ public class BaselinePlanner {
         Set<List<String>> tried = new HashSet<>();
         for (LocalDate date : available.get(id)) {
             List<String> group = groups.get(date);
-            if (group == null || !tried.add(sameShape(ctx, date, group))) {
+            if (group == null || !tried.add(sameShape(ctx, date, group, available))) {
                 continue;
             }
             group.add(id);
@@ -491,12 +491,15 @@ public class BaselinePlanner {
         return total;
     }
 
-    /** 비어 있는 날끼리는 시간창이 같으면 결과도 같으므로 한 번만 시도한다. */
-    private static List<String> sameShape(PlanningContext ctx, LocalDate date, List<String> group) {
-        return group.isEmpty()
-                ? List.of("empty", ctx.windowStart(date).toString(), ctx.windowEnd(date).toString(),
-                String.valueOf(ctx.constraints().returnId(date)), String.valueOf(ctx.weather().get(date)))
-                : List.of(date.toString());
+    /** 시간창과 귀가 지점뿐 아니라 후보별 휴무·방문 가능 여부도 같아야 빈 날짜를 맞바꿀 수 있다. */
+    private static List<String> sameShape(PlanningContext ctx, LocalDate date, List<String> group,
+                                          Map<String, List<LocalDate>> available) {
+        if (!group.isEmpty()) return List.of(date.toString());
+        List<String> key = new ArrayList<>(List.of("empty", ctx.windowStart(date).toString(),
+                ctx.windowEnd(date).toString(), String.valueOf(ctx.constraints().returnId(date)),
+                String.valueOf(ctx.weather().get(date))));
+        available.forEach((id, dates) -> { if (dates.contains(date)) key.add(id); });
+        return key;
     }
 
     /** 고른 장소를 그날 모두 넣는 가장 짧은 시간표. 못 넣으면 null. 같은 날·같은 장소 묶음은 한 번만 계산한다. */
@@ -688,6 +691,12 @@ public class BaselinePlanner {
                                             Map<LocalDate, Schedule> routes, List<LocalDate> dates,
                                             Map<String, List<LocalDate>> available, Search search) {
         if (report.errors().stream().noneMatch(i -> "MISSING_SELECTED".equals(i.code()))) {
+            if (search.cut) {
+                List<ValidationReport.Issue> warnings = new ArrayList<>(report.warnings());
+                warnings.add(new ValidationReport.Issue(null, null, "LIMITED_SEARCH",
+                        "고른 장소가 많아 모든 조합을 확인하지 못한 빠른 계산 결과예요. 더 짧은 동선이 있을 수 있어요."));
+                return new ValidationReport(report.errors(), warnings);
+            }
             return report;
         }
         List<ValidationReport.Issue> errors = new ArrayList<>();
@@ -983,13 +992,20 @@ public class BaselinePlanner {
      * 귀가 전 마감을 확인하고 들를 수 없으면 -1을 돌려준다. 일찍 도착해서 늦게 시작하는 경우는 없다.
      */
     private static int startAt(LocalDate date, Place p, Slot slot, int arrival, int end) {
+        int start = earliestStart(date, p, Math.max(arrival, slot.from), end);
+        return start >= slot.until ? -1 : start;
+    }
+
+    /** 추천과 대안 안내가 같은 영업창과 주문 마감 조건을 사용한다. end는 귀가 이동을 제외한 한계다. */
+    static int earliestStart(LocalDate date, Place p, int arrival, int end) {
         if (p.closedDays().contains(date.getDayOfWeek())) {
             return -1;
         }
-        int start = Math.max(arrival, slot.from);
+        int start = arrival;
         if (p.hasOpeningHours() && !p.opens().equals(p.closes())) {
             boolean earlyHours = p.opens().isAfter(p.closes())
-                    && start + p.stayMinutes() <= p.closes().toSecondOfDay() / 60;
+                    && start + p.stayMinutes() <= p.closes().toSecondOfDay() / 60
+                    && !OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L));
             if (!earlyHours) {
                 start = Math.max(start, (p.opens().toSecondOfDay() + 59) / 60);
             }
@@ -997,11 +1013,16 @@ public class BaselinePlanner {
         if (p.breakStart() != null && p.breakEnd() != null && start < p.breakEnd().toSecondOfDay() / 60
                 && start + p.stayMinutes() > p.breakStart().toSecondOfDay() / 60) {
             start = p.breakEnd().toSecondOfDay() / 60;
+            if (p.hasOpeningHours() && p.opens().isAfter(p.closes()) && start < p.opens().toSecondOfDay() / 60
+                    && (start + p.stayMinutes() > p.closes().toSecondOfDay() / 60
+                    || OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L)))) {
+                start = p.opens().toSecondOfDay() / 60;
+            }
         }
         if (start < 24 * 60 && OpeningHours.afterLastOrder(p, LocalTime.ofSecondOfDay(start * 60L))) {
             return -1;
         }
-        if (start >= slot.until || p.stayMinutes() > end - start) {
+        if (start >= 24 * 60 || p.stayMinutes() > end - start || start + p.stayMinutes() >= 24 * 60) {
             return -1;
         }
         int leave = start + p.stayMinutes();
@@ -1024,9 +1045,10 @@ public class BaselinePlanner {
         }
         Set<String> preferred = Set.copyOf(places.keySet());
         for (PlaceCategory c : PlaceCategory.values()) {
+            if (c == PlaceCategory.HOTEL) continue; // 이미 숙소를 예약한 여행이다.
             ctx.places().search(new PlaceQuery(city, c, "", false, 20)).forEach(p -> places.put(p.id(), p));
         }
-        return new Pool(List.copyOf(places.values()), preferred);
+        return new Pool(places.values().stream().filter(p -> p.category() != PlaceCategory.HOTEL).toList(), preferred);
     }
 
     private record Pool(List<Place> places, Set<String> preferred) {

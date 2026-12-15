@@ -28,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.Map;
 
@@ -250,19 +251,20 @@ public class TripController {
     @GetMapping("/trips/{id}/days/{dayNo}/next")
     public Views.NextStopView next(@PathVariable String id, @PathVariable int dayNo,
                                    @RequestParam(required = false) String now,
+                                   @RequestParam(required = false) String date,
                                    @RequestParam(required = false) Double lat,
                                    @RequestParam(required = false) Double lon) {
-        return trips.next(id, dayNo, parse(now), lat, lon);
+        return trips.next(id, dayNo, parseDate(date), parse(now), lat, lon);
     }
 
-    public record MarkRequest(String now, Double lat, Double lon, boolean skipped) {
+    public record MarkRequest(String now, Double lat, Double lon, boolean skipped, String date) {
     }
 
     @PostMapping("/trips/{id}/days/{dayNo}/stops/{placeId}/done")
     public Views.NextStopView done(@PathVariable String id, @PathVariable int dayNo, @PathVariable String placeId,
                                    @RequestBody(required = false) MarkRequest body) {
-        MarkRequest b = body == null ? new MarkRequest(null, null, null, false) : body;
-        return trips.markStop(id, dayNo, placeId, parse(b.now()), b.lat(), b.lon(), b.skipped());
+        MarkRequest b = body == null ? new MarkRequest(null, null, null, false, null) : body;
+        return trips.markStop(id, dayNo, placeId, parseDate(b.date()), parse(b.now()), b.lat(), b.lon(), b.skipped());
     }
 
     @DeleteMapping("/trips/{id}/days/{dayNo}/progress")
@@ -272,5 +274,9 @@ public class TripController {
 
     private static LocalTime parse(String now) {
         return now == null || now.isBlank() ? null : LocalTime.parse(now);
+    }
+
+    private static LocalDate parseDate(String date) {
+        return date == null || date.isBlank() ? null : LocalDate.parse(date);
     }
 }

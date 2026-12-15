@@ -199,6 +199,7 @@ function clearEnd() {
   setEndPoint(null);
 }
 function clearHotel() {
+  hotelPointName=null;
   hotelAddress='';
   for(const id of ['lat','lon','hotelCoords']) $(id).value='';
   $('hotelResults').replaceChildren();
@@ -263,6 +264,14 @@ function showAddress(text='') {
   const point=val('lat')&&val('lon');
   $('chosenAddress').textContent=text || (point && val('area')==='pin' ?
     `${hotelAddress || '지도에서 지정한 위치'} · ${(+val('lat')).toFixed(5)}, ${(+val('lon')).toFixed(5)}`:'');
+}
+// 직접 선택한 좌표는 이전 검색 결과와 독립적이다. 빈 이름은 처음 한 번 입력할 수 있다.
+function markHotelPin(){
+  hotelPointName=val('hotel').trim();
+  hotelAddress='';
+  $('hotelResults').replaceChildren();
+  $('hotelCoords').setCustomValidity('');
+  showAddress();
 }
 function setHotelPoint(p,address='') {
   // 좌표만 넣은 지점은 이름이 비어 있다. 처음 붙이는 이름은 그 좌표의 이름으로 본다.
@@ -345,7 +354,7 @@ function applyCoordinates(custom) {
     return $(id).reportValidity();
   }
   if(custom) setPlacePoint(p);
-  else setHotelPoint(p,hotelAddress);
+  else setHotelPoint(p);
   $(id).value='';
 }
 function initLocations() {
@@ -441,9 +450,9 @@ function startManual(name,point=null,candidate=null) {
   $('custom').open=true;
   if(candidate){
     $('refine').hidden=$('resolveLabel').hidden=false;
-    $('resolveLabel').querySelector('p').textContent=`${candidate.name} · ${candidate.areaHint||candidate.quote||'후보 위치 지정'}`;
+    $('resolveLabel').querySelector('p').textContent=`${candidate.name} · ${candidate.areaHint||(!candidate.placeId&&candidate.quote)||'후보 위치 지정'}`;
     $('category').value=Object.hasOwn(category,candidate.category)?candidate.category:'ATTRACTION';
-    $('indoor').checked=['FOOD','CAFE','CULTURE','SHOPPING'].includes(candidate.category);
+    $('indoor').checked=['FOOD','CAFE','CULTURE','SHOPPING','HOTEL'].includes(candidate.category);
   }
   const current=candidate&&inDraft(candidate.placeId);
   if(candidate?.minutes) $('stay').value=current?.minutes||candidate.minutes;
@@ -582,7 +591,7 @@ function showCandidatePoints(c,q,items,initial=0){
     buttons.forEach((b,i)=>b.setAttribute('aria-pressed',String(items[i]===p)));
     $('placeName').value=pointName(c,p);
     setPlacePoint(p);
-    if(items.length>1 && !p.name.includes('도로 위치')) placeAddress=p.address||c.areaHint||'';
+    if(items.length>1 && !p.name.includes('도로 위치')) placeAddress=p.address||'';
     if(c.placeId && p.lat===c.lat&&p.lon===c.lon) {
       $('placeName').value=c.name;
       placeAddress=c.areaHint||placeAddress;
