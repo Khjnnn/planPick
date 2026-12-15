@@ -101,4 +101,12 @@ class CaptionFormatsTest {
         assertThat(found.places).allSatisfy(p -> assertThat(p.reason).contains("확인 필요"));
         assertThat(names("부산에서 친구네에서 놀았다")).isEmpty();
     }
+
+    @Test
+    void branchSuffixDoesNotHideTheKindOfStore() {
+        // C07: 제목 없이 붙여넣은 챕터에서도 지점명 앞의 업종 단어로 식당을 구분한다.
+        var found = parse("18:07 할매재첩국부산본점\n19:00 바다전망대\n20:00 예시호텔 부산");
+        assertThat(found.places).extracting(p -> p.category).containsExactly("FOOD", "NIGHTVIEW", "ATTRACTION");
+        assertThat(found.places.get(2).reason).contains("숙박시설");
+    }
 }

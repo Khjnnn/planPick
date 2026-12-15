@@ -673,7 +673,8 @@ public final class StructuredPlaces {
             return null;
         }
         name = splitBranch(name);
-        PlaceCategory category = category(key, title);
+        // 지점명이 붙어도 업종 단어가 이름 끝에 있는 것으로 본다. 예: 할매재첩국 부산본점(C07)
+        PlaceCategory category = category(NameMatcher.normalize(withoutBranch(name)), title);
         if (HOTEL.matcher(key).find()) {
             reason += " · 숙박시설";
         }
@@ -759,6 +760,14 @@ public final class StructuredPlaces {
             if (sameBranch(address, item.mapUrl, building(old.areaHint), old.mapUrl)) return entry.getKey();
         }
         return key + "|" + items.size();
+    }
+
+    private static String withoutBranch(String name) {
+        String[] parts = name.strip().split("\\s+");
+        if (parts.length >= 2 && parts[parts.length - 1].matches("[가-힣A-Za-z0-9]{0,6}(?:본점|직영점|분점|점|店)")) {
+            return String.join(" ", java.util.Arrays.copyOf(parts, parts.length - 1));
+        }
+        return name.replaceFirst("(?:[가-힣]{1,4})?(?:본점|직영점)$", "");
     }
 
     private static PlaceCategory category(String key, String title) {

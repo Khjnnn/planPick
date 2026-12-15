@@ -164,6 +164,11 @@ class WorldTripTest {
         for (JsonNode c : extracted.path("candidates")) if (c.path("name").asText().equals("모래밀면")) noodle = c;
         assertThat(noodle).isNotNull();
         assertThat(noodle.path("reason").asText()).contains("경주 구간", "목적지 밖(경주)");
+        // C07: 영상에 나온 숙박시설은 후보일 뿐이고 예약한 숙소를 바꾸지 않는다.
+        JsonNode withHotel = call(jsonPost(trip + "/sources",
+                mapper.createObjectNode().put("pastedText", "05:00 예시하얏트 부산\n08:39 예시대구탕 미포본점")));
+        assertThat(withHotel.at("/lodging/name").asText()).isEqualTo("부산 호텔");
+        assertThat(withHotel.at("/lodging/lat").asDouble()).isEqualTo(35.158);
         String cid = noodle.path("id").asText();
         await().atMost(3, TimeUnit.SECONDS).untilAsserted(() ->
                 assertThat(call(get(trip + "/locations")).path(cid).path("status").asText()).isEqualTo("CHECK"));
