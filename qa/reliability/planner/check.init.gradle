@@ -1,0 +1,22 @@
+// Optional diagnostics. Only enabled when this file is passed via Gradle's -I option.
+allprojects { project ->
+    plugins.withId('java') {
+        def probeClasses = layout.buildDirectory.dir('qa-reliability/classes')
+        def compileProbes = tasks.register('compileReliabilityProbes', JavaCompile) {
+            dependsOn 'classes'
+            source project.fileTree(project.file('qa/reliability/planner')) { include '*.java' }
+            classpath = sourceSets.main.runtimeClasspath
+            destinationDirectory.set(probeClasses)
+            options.encoding = 'UTF-8'
+        }
+        ['Probe', 'ScaleCorrect'].each { entry ->
+            tasks.register('run' + entry, JavaExec) {
+                dependsOn compileProbes
+                classpath = project.files(probeClasses) + sourceSets.main.runtimeClasspath
+                mainClass.set(entry)
+                maxHeapSize = '512m'
+                jvmArgs '-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8'
+            }
+        }
+    }
+}

@@ -1,0 +1,24 @@
+if (!Number(process.env.PORT)) throw new Error('Use python qa/reliability/run_local.py');
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const base='http://127.0.0.1:'+Number(process.env.PORT);
+const results=[{name:'남포 예시카페',address:'부산 중구 남포동 1234',lat:35.097,lon:129.030,source:'지도 검색',category:'CAFE'},{name:'해운대 예시카페',address:'부산 해운대구 우동 1',lat:35.158,lon:129.161,source:'지도 검색',category:'CAFE'}];
+const setup=async(browser,width,queries=()=>results)=>{
+ const p=await browser.newPage({locale:'ko-KR',viewport:{width,height:width<800?880:915},isMobile:width<800,hasTouch:width<800});
+ const msgs=[];
+ p.on('pageerror',e=>console.log('page error',e.message));
+ p.on('dialog',d=>{msgs.push(d.message());d.accept()});p.setDefaultTimeout(5500);
+ await p.route('**/*',r=>{const u=new URL(r.request().url());
+ if(['blob:','data:'].includes(u.protocol))return r.continue();
+ if(u.origin!==base)return r.abort();
+ if(u.pathname==='/api/maps/config') return r.fulfill({json:{kakaoJsKey:'',googleJsKey:'',kakaoSearch:false,googleSearch:false}});
+ if(u.pathname.startsWith('/api/geo/'))return r.fulfill({json:queries(u.searchParams.get('q'))});
+ return r.continue()});
+ const ready=async()=>{await p.locator('#wait').waitFor({state:'hidden'});if(await p.isVisible('#error'))console.log('alert',await p.innerText('#error'));};
+ const click=async s=>{await p.click(s);await ready()};const fill=(s,t)=>p.fill('#'+s,t);
+ const data=async()=>{const id=await p.evaluate(()=>sessionStorage.getItem('planpick.trip')); assert(id);return (await p.request.get(base+'/api/trips/'+id)).json()};
+ await p.goto(base);await ready();await click('#shortcuts button:text("부산")');
+ return {p,width,ready,click,fill,data,msgs};
+};
+const go=async(f)=>{const b=await chromium.launch({channel:'chrome',headless:true});try{await Promise.all([1366,390].map(async w=>{try{await f(b,w)}catch(e){console.error(w,e.message.slice(-500));process.exitCode=1}}))}finally{await b.close()}};
+module.exports={go,setup,base,results};
