@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /** 교통편 시각과 숙소 왕복을 지키는 범위에서 고른 장소를 먼저 배치하고 식사와 주변 명소를 추가한다. */
@@ -43,7 +44,8 @@ public class BaselinePlanner {
     public AgentRunResult plan(PlanningContext ctx) {
         List<LocalDate> dates = ctx.dates().stream().filter(ctx::usable).toList();
         Map<String, List<LocalDate>> available = new LinkedHashMap<>();
-        Map<LocalDate, Schedule> routes = assignSelected(ctx, dates, available);
+        Search search = new Search();
+        Map<LocalDate, Schedule> routes = assignSelected(ctx, dates, available, search);
         List<ItineraryDraft.DayPlan> days = new ArrayList<>();
         if (!dates.isEmpty()) {
             Set<String> reserved = new HashSet<>(ctx.mustInclude());
@@ -67,7 +69,8 @@ public class BaselinePlanner {
             }
         }
         ItineraryDraft draft = new ItineraryDraft("선택한 장소와 여행 가능 시간을 기준으로 구성했어요.", days);
-        ValidationReport report = explainMissing(ctx, validator.validate(draft, ctx), routes, dates, available);
+        ValidationReport report = explainMissing(ctx, validator.validate(draft, ctx), routes, dates, available,
+                search);
         return new AgentRunResult(report.ok() ? AgentRunResult.Status.SUCCEEDED : AgentRunResult.Status.NEEDS_REVIEW,
                 "baseline", draft, report, 0, 0, 0, report.ok(), UsageTally.Snapshot.empty(), List.of(),
                 report.ok() ? "일정이 검증을 통과했습니다." : "일정에서 확인이 필요한 부분이 있어요.");
@@ -78,7 +81,7 @@ public class BaselinePlanner {
      * 여러 곳을 넣는 교환을 시도한다. 비교 기준은 담은 장소 수, 먼저 고른 장소 우선, 총 이동 시간 순서다.
      */
     private Map<LocalDate, Schedule> assignSelected(PlanningContext ctx, List<LocalDate> dates,
-                                                    Map<String, List<LocalDate>> available) {
+                                                    Map<String, List<LocalDate>> available, Search search) {
         Map<LocalDate, Schedule> routes = new LinkedHashMap<>();
         dates.forEach(d -> routes.put(d, new Schedule(d, List.of(), List.of(), 0)));
         if (dates.isEmpty() || ctx.mustInclude().isEmpty()) {
@@ -114,7 +117,7 @@ public class BaselinePlanner {
                 routes.put(best.date(), best);
             }
         }
-        return improve(ctx, routes, available);
+        return improve(ctx, routes, available, search);
     }
 
     /** 장소 하나를 넣을 날과 위치. 비 오는 날, 이미 많은 날, 저녁·식사 시간대가 없는 날은 비용을 높인다. */
@@ -152,7 +155,7 @@ public class BaselinePlanner {
 
     /** 빠진 고른 장소를 다시 넣어 본다. 결과가 나아질 때만 바꾸고, 횟수를 제한해 계산이 길어지지 않게 한다. */
     private Map<LocalDate, Schedule> improve(PlanningContext ctx, Map<LocalDate, Schedule> routes,
-                                             Map<String, List<LocalDate>> available) {
+                                             Map<String, List<LocalDate>> available, Search search) {
         List<String> priority = List.copyOf(ctx.mustInclude());
         for (int round = 0; round < MAX_IMPROVE_ROUNDS; round++) {
             List<String> missing = missing(routes, priority, available);
@@ -168,7 +171,7 @@ public class BaselinePlanner {
             }
             routes = next;
         }
-        return polish(ctx, exhaustive(ctx, routes, available, priority));
+        return polish(ctx, exhaustive(ctx, routes, available, priority, search));
     }
 
     /** 고른 장소가 이 수 이하이면 조합을 모두 확인해 가장 많이 담는 배치를 찾는다. */
@@ -182,14 +185,18 @@ public class BaselinePlanner {
      * 조합마다 넣는 순서 몇 가지로 실제 시간표를 만들어 보고, 만들어지는 조합만 받아들인다.
      */
     private Map<LocalDate, Schedule> exhaustive(PlanningContext ctx, Map<LocalDate, Schedule> routes,
-                                                Map<String, List<LocalDate>> available, List<String> priority) {
+                                                Map<String, List<LocalDate>> available, List<String> priority,
+                                                Search search) {
         List<String> ids = priority.stream().filter(available::containsKey).toList();
         if (ids.isEmpty()) {
             return routes;
         }
-        if (routes.size() == 1 && ids.size() <= SINGLE_DAY_LIMIT) {
+        if (routes.size() == 1) {
             LocalDate date = routes.keySet().iterator().next();
-            Schedule day = bestDay(ctx, date, ids);
+            Schedule day = ids.size() <= SINGLE_DAY_LIMIT ? bestDay(ctx, date, ids, search) : null;
+            if (ids.size() > SINGLE_DAY_LIMIT) {
+                search.cut = true;
+            }
             if (day != null) {
                 Map<LocalDate, Schedule> result = new LinkedHashMap<>();
                 result.put(date, day);
@@ -198,6 +205,7 @@ public class BaselinePlanner {
         }
         int placed = placedIds(routes).size();
         if (ids.size() > EXHAUSTIVE_LIMIT) {
+            search.cut |= routes.size() > 1;
             return routes;
         }
         int[] budget = {EXHAUSTIVE_BUDGET};
@@ -206,9 +214,10 @@ public class BaselinePlanner {
             Map<LocalDate, Schedule> best = null;
             for (List<String> subset : combinations(ids, k)) {
                 if (budget[0]-- <= 0) {
+                    search.cut = true;
                     return best != null && better(best, routes, priority) ? best : routes;
                 }
-                Map<LocalDate, Schedule> built = build(ctx, routes.keySet(), subset, available);
+                Map<LocalDate, Schedule> built = build(ctx, routes.keySet(), subset, available, search);
                 if (built != null && (best == null || better(built, best, priority))) {
                     best = built;
                 }
@@ -220,8 +229,11 @@ public class BaselinePlanner {
         return routes;
     }
 
-    /** 하루 일정이면 이 수까지 고른 장소의 조합과 방문 순서를 함께 모두 확인한다. */
-    private static final int SINGLE_DAY_LIMIT = 12;
+    /**
+     * 하루 일정이면 이 수까지 고른 장소의 조합과 방문 순서를 함께 모두 확인한다. 실제 한도는 아래 상태 수 예산이며,
+     * 예산을 다 쓰면 빠른 방식 결과를 쓰고 화면에 근사 결과임을 알린다.
+     */
+    private static final int SINGLE_DAY_LIMIT = 20;
     /** 하루 탐색에서 만들 수 있는 중간 상태 상한. 넘으면 기존 방식 결과를 쓴다. */
     private static final int SINGLE_DAY_STATE_BUDGET = 400_000;
 
@@ -230,7 +242,7 @@ public class BaselinePlanner {
      * 더 많이 이동한 상태는 버린다. 일찍 도착해서 나빠지는 경우가 없으므로 결과는 전수 확인과 같다.
      * 이동 시간은 장소 쌍마다 한 번만 계산한다. 비교 기준은 담은 수, 먼저 고른 장소, 이동 시간 순서다.
      */
-    private Schedule bestDay(PlanningContext ctx, LocalDate date, List<String> ids) {
+    private Schedule bestDay(PlanningContext ctx, LocalDate date, List<String> ids, Search search) {
         int n = ids.size();
         Place[] places = new Place[n];
         for (int i = 0; i < n; i++) {
@@ -289,6 +301,7 @@ public class BaselinePlanner {
                     if (ns != null && keep(seen, ns)) {
                         next.add(ns);
                         if (++states > SINGLE_DAY_STATE_BUDGET) {
+                            search.cut = true;
                             return null;
                         }
                     }
@@ -371,7 +384,11 @@ public class BaselinePlanner {
 
     /** 고른 순서, 가까운 길 순서, 넣을 날이 적은 순서로 넣어 보고 모두 넣은 첫 배치를 돌려준다. */
     private Map<LocalDate, Schedule> build(PlanningContext ctx, Set<LocalDate> dates, List<String> subset,
-                                           Map<String, List<LocalDate>> available) {
+                                           Map<String, List<LocalDate>> available, Search search) {
+        Map<LocalDate, Schedule> exact = partition(ctx, dates, subset, available, search);
+        if (exact != null) {
+            return exact;
+        }
         TravelConstraints tc = ctx.constraints();
         Map<String, GeoPoint> points = new LinkedHashMap<>();
         String base = tc.hasLodging() ? TravelConstraints.LODGING_ID : null;
@@ -406,6 +423,94 @@ public class BaselinePlanner {
             }
         }
         return best;
+    }
+
+    /** 여러 날 일정에서 하루 탐색을 부를 수 있는 횟수. 넘으면 빠른 방식 결과를 쓴다. */
+    private static final int PARTITION_BUDGET = 4000;
+
+    /**
+     * 여러 날 일정에서 장소를 어느 날에 둘지 모두 나눠 보고, 날마다 하루 탐색으로 실제 시간표를 만든다.
+     * 한 곳씩 넣는 방식은 첫날을 먼저 채워 둘째 날에 긴 장소가 남는 배치를 고치지 못한다.
+     * 모두 넣는 나눔이 없으면 null, 예산을 다 쓰면 기록하고 null 을 돌려 기존 방식으로 넘긴다.
+     */
+    private Map<LocalDate, Schedule> partition(PlanningContext ctx, Set<LocalDate> dates, List<String> subset,
+                                               Map<String, List<LocalDate>> available, Search search) {
+        if (dates.size() < 2 || subset.size() > SINGLE_DAY_LIMIT) {
+            return null;
+        }
+        List<String> order = new ArrayList<>(subset);
+        order.sort(Comparator.comparingInt(id -> available.get(id).size()));
+        Map<LocalDate, List<String>> groups = new LinkedHashMap<>();
+        dates.forEach(d -> groups.put(d, new ArrayList<>()));
+        Map<LocalDate, Schedule> best = assign(ctx, order, 0, groups, available, search, null);
+        return best == null ? null : best;
+    }
+
+    private Map<LocalDate, Schedule> assign(PlanningContext ctx, List<String> order, int index,
+                                            Map<LocalDate, List<String>> groups, Map<String, List<LocalDate>> available,
+                                            Search search, Map<LocalDate, Schedule> best) {
+        if (search.partitionChecks > PARTITION_BUDGET) {
+            search.cut = true;
+            return best;
+        }
+        if (index == order.size()) {
+            Map<LocalDate, Schedule> routes = new LinkedHashMap<>();
+            for (var entry : groups.entrySet()) {
+                Schedule day = entry.getValue().isEmpty()
+                        ? new Schedule(entry.getKey(), List.of(), List.of(), 0)
+                        : fullDay(ctx, entry.getKey(), entry.getValue(), search);
+                if (day == null) {
+                    return best;
+                }
+                routes.put(entry.getKey(), day);
+            }
+            return best == null || travel(routes) < travel(best) ? routes : best;
+        }
+        String id = order.get(index);
+        Set<List<String>> tried = new HashSet<>();
+        for (LocalDate date : available.get(id)) {
+            List<String> group = groups.get(date);
+            if (group == null || !tried.add(sameShape(ctx, date, group))) {
+                continue;
+            }
+            group.add(id);
+            if (fullDay(ctx, date, group, search) != null) {
+                best = assign(ctx, order, index + 1, groups, available, search, best);
+            }
+            group.removeLast();
+        }
+        return best;
+    }
+
+    /** 비어 있는 날끼리는 시간창이 같으면 결과도 같으므로 한 번만 시도한다. */
+    private static List<String> sameShape(PlanningContext ctx, LocalDate date, List<String> group) {
+        return group.isEmpty()
+                ? List.of("empty", ctx.windowStart(date).toString(), ctx.windowEnd(date).toString(),
+                String.valueOf(ctx.constraints().returnId(date)), String.valueOf(ctx.weather().get(date)))
+                : List.of(date.toString());
+    }
+
+    /** 고른 장소를 그날 모두 넣는 가장 짧은 시간표. 못 넣으면 null. 같은 날·같은 장소 묶음은 한 번만 계산한다. */
+    private Schedule fullDay(PlanningContext ctx, LocalDate date, List<String> ids, Search search) {
+        List<String> key = new ArrayList<>(ids);
+        key.sort(null);
+        key.addFirst(date.toString());
+        if (search.days.containsKey(key)) {
+            return search.days.get(key).orElse(null);
+        }
+        search.partitionChecks++;
+        Schedule day = bestDay(ctx, date, ids, search);
+        Optional<Schedule> result = day != null && day.visits().size() == ids.size()
+                ? Optional.of(day) : Optional.empty();
+        search.days.put(key, result);
+        return result.orElse(null);
+    }
+
+    /** 한 번의 계획 계산에서 탐색 한도에 걸렸는지와 하루 계산 결과를 기록한다. */
+    private static final class Search {
+        boolean cut;
+        int partitionChecks;
+        final Map<List<String>, Optional<Schedule>> days = new HashMap<>();
     }
 
     /** ids 에서 k 개를 고르는 조합. 앞쪽(먼저 고른) 장소가 들어간 조합부터 나온다. */
@@ -563,7 +668,7 @@ public class BaselinePlanner {
     /** 넣지 못한 고른 장소마다 이유와 할 수 있는 일을 알려 준다. 검증 코드는 그대로 둔다. */
     private ValidationReport explainMissing(PlanningContext ctx, ValidationReport report,
                                             Map<LocalDate, Schedule> routes, List<LocalDate> dates,
-                                            Map<String, List<LocalDate>> available) {
+                                            Map<String, List<LocalDate>> available, Search search) {
         if (report.errors().stream().noneMatch(i -> "MISSING_SELECTED".equals(i.code()))) {
             return report;
         }
@@ -575,11 +680,16 @@ public class BaselinePlanner {
             }
             String message = ctx.place(issue.placeId())
                     .map(p -> p.name() + "은(는) " + missingReason(ctx, p, routes, dates, available))
-                    .orElse(issue.message());
+                    .orElse(issue.message())
+                    + (search.cut ? " " + LIMITED : "");
             errors.add(new ValidationReport.Issue(issue.date(), issue.placeId(), issue.code(), message));
         }
         return new ValidationReport(errors, report.warnings());
     }
+
+    /** 탐색 한도에 걸려 빠른 방식 결과를 쓴 경우. 실제로 불가능하다고 단정하지 않는다. */
+    static final String LIMITED = "고른 장소가 많아 모든 조합을 확인하지 못한 빠른 계산 결과예요. "
+            + "순서를 바꾸거나 직접 배치하면 더 넣을 수 있을지도 몰라요.";
 
     private String missingReason(PlanningContext ctx, Place p, Map<LocalDate, Schedule> routes, List<LocalDate> dates,
                                  Map<String, List<LocalDate>> available) {

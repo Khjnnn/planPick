@@ -157,6 +157,77 @@ class SelectionOracleTest {
         assertThat(millis).isLessThan(5_000);
     }
 
+    @Test
+    void twoDayTripSplitsPlacesSoAllFiveFit() {
+        // 첫날을 먼저 채우면 둘째 날에 150분 장소와 120분 장소가 함께 남아 한 곳이 빠진다.
+        int[] stays = {30, 150, 45, 120, 90};
+        List<Place> places = new ArrayList<>();
+        for (int i = 0; i < stays.length; i++) {
+            places.add(place("P" + i, STATION.lat() + 0.00015 * (i + 1), STATION.lon(), stays[i], null, null, Set.of()));
+        }
+        List<String> selected = places.stream().map(Place::id).toList();
+        TripRequest trip = new TripRequest("부산", DAY, 2, LocalTime.of(9, 0), LocalTime.of(13, 0), Pace.PACKED,
+                List.of(), "");
+        TravelConstraints constraints = new TravelConstraints(DAY.atTime(8, 0), DAY.plusDays(1).atTime(15, 0), STATION,
+                "숙소", TransportType.TRAIN, TransportType.TRAIN);
+        PlanningContext ctx = new PlanningContext(trip, provider(places), Map.of(), new LinkedHashSet<>(selected),
+                constraints, MoveScenario.BALANCED);
+        AgentRunResult run = planner.plan(ctx);
+        assertThat(run.status()).isEqualTo(AgentRunResult.Status.SUCCEEDED);
+        assertThat(service(ctx).ids()).containsExactlyInAnyOrderElementsOf(selected);
+        assertThat(run.report().errors()).isEmpty();
+    }
+
+    @Test
+    void thirteenPlacesStillGetTheBestCount() {
+        // 13곳부터 빠른 방식으로 넘어가 3곳이 가능한 날에 2곳만 담던 입력(시드 203013).
+        Random r = new Random(203013);
+        List<Place> places = new ArrayList<>();
+        for (int i = 0; i < 13; i++) {
+            double lat = 35.1 + r.nextDouble() * 0.09;
+            double lon = 129.03 + r.nextDouble() * 0.08;
+            places.add(place(String.valueOf(i), lat, lon, 45 + r.nextInt(3) * 15, LocalTime.of(9, 0),
+                    LocalTime.of(13, 30), Set.of()));
+        }
+        List<String> selected = places.stream().map(Place::id).toList();
+        TripRequest trip = new TripRequest("부산", DAY, 1, LocalTime.of(9, 0), LocalTime.of(13, 30), Pace.PACKED,
+                List.of(), "");
+        TravelConstraints constraints = new TravelConstraints(DAY.atTime(8, 0), DAY.atTime(15, 0), STATION, "부산역",
+                TransportType.TRAIN, TransportType.TRAIN, STATION, "도착역");
+        PlanningContext ctx = new PlanningContext(trip, provider(places), Map.of(), new LinkedHashSet<>(selected),
+                constraints, MoveScenario.BALANCED);
+        assertThat(ctx.windowStart(DAY)).isEqualTo(LocalTime.of(9, 0));
+        assertThat(ctx.windowEnd(DAY)).isEqualTo(LocalTime.of(13, 30));
+        AgentRunResult run = planner.plan(ctx);
+        assertThat(service(ctx).ids()).containsExactlyInAnyOrder("1", "5", "6");
+        assertThat(run.report().errors()).noneMatch(e -> e.message().contains(BaselinePlanner.LIMITED));
+    }
+
+    @Test
+    void searchLimitIsToldOnlyWhenTheSearchStoppedEarly() {
+        for (int size : new int[]{14, 18}) {
+            Random r = new Random(880000 + size);
+            List<Place> places = new ArrayList<>();
+            for (int i = 0; i < size; i++) {
+                places.add(place("T" + i, STATION.lat() + r.nextDouble() * 0.01, STATION.lon() + r.nextDouble() * 0.01,
+                        30, null, null, Set.of()));
+            }
+            List<String> selected = places.stream().map(Place::id).toList();
+            TripRequest trip = new TripRequest("부산", DAY, 1, LocalTime.of(9, 0), LocalTime.of(15, 0), Pace.PACKED,
+                    List.of(), "");
+            TravelConstraints constraints = new TravelConstraints(DAY.atTime(8, 0), DAY.atTime(16, 0), STATION,
+                    "부산역", TransportType.TRAIN, TransportType.TRAIN, STATION, "도착역");
+            PlanningContext ctx = new PlanningContext(trip, provider(places), Map.of(), new LinkedHashSet<>(selected),
+                    constraints, MoveScenario.BALANCED);
+            AgentRunResult run = planner.plan(ctx);
+            assertThat(run.report().errors()).as("%d곳", size).isNotEmpty();
+            // 고르지 않은 장소로 채우거나 조건을 풀어 수를 맞추지 않는다.
+            run.draft().days().forEach(d -> d.stops().forEach(st -> assertThat(selected).contains(st.placeId())));
+            boolean limited = run.report().errors().stream().allMatch(e -> e.message().contains(BaselinePlanner.LIMITED));
+            assertThat(limited).as("%d곳 탐색 한도 안내", size).isEqualTo(size == 18);
+        }
+    }
+
     private static boolean worse(Result service, Result oracle, List<String> priority) {
         if (service.ids().size() != oracle.ids().size()) {
             return service.ids().size() < oracle.ids().size();

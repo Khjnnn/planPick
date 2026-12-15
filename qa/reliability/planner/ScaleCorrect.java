@@ -44,8 +44,8 @@ class ScaleCorrect {
 
  static String keys(int mask){var names=new ArrayList<Integer>();for(int i=0;i<n;i++)if((mask&(1<<(n-1-i)))!=0)names.add(i);return names.toString();}
  public static void main(String[] args) {
- for(int size:new int[]{12,13}){
-  int fewer=0,rank=0,travel=0,invalid=0;
+ for(int size:new int[]{12,13,14,15,16}){
+  int fewer=0,rank=0,travel=0,invalid=0; long worst=0;
   for(int k=0;k<50;k++){
    Random r=new Random(203000+k);
    n=size; bestN=bestScore=0;bestCost=Integer.MAX_VALUE;
@@ -60,7 +60,9 @@ class ScaleCorrect {
    dfs(n,0,540,0);
    var ctx=new PlanningContext(new TripRequest("부산",day,1,t("09:00"),t("13:30"),Pace.PACKED,List.of(),""),provider(arr),Map.of(),new LinkedHashSet<>(arr.stream().map(Place::id).toList()),new TravelConstraints(day.atTime(8,0),day.atTime(15,0),station,"부산역",TransportType.TRAIN,TransportType.TRAIN,station,"도착역"),MoveScenario.BALANCED);
    if (!ctx.windowStart(day).equals(t("09:00"))|| !ctx.windowEnd(day).equals(t("13:30"))) throw new AssertionError(ctx.windowStart(day)+" "+ctx.windowEnd(day));
+   long started=System.nanoTime();
    var run=pl.plan(ctx);
+   worst=Math.max(worst,(System.nanoTime()-started)/1_000_000);
    int cursor=n,mask=0,min=0,clock=540;
    for(var st:run.draft().days().getFirst().stops()){
     int j=Integer.parseInt(st.placeId()),leg=cost[cursor][j];
@@ -76,7 +78,35 @@ class ScaleCorrect {
    else if(min!=bestCost)travel++;
    if((mask!=bestScore||min!=bestCost)&& (fewer+rank+travel<=3 || (fewer==1 && Integer.bitCount(mask)!=bestN)))System.out.println("n="+n+" seed="+(203000+k)+" best order="+bestSeq+" travel="+bestCost+" actual="+run.draft().days().getFirst().stops().stream().map(s -> s.placeId()).toList()+" travel="+min);
   }
-  System.out.println("n="+n+" total=50 fewer="+fewer+" lower priority="+rank+" longer travel="+travel+" infeasible="+invalid);
+  System.out.println("n="+n+" total=50 fewer="+fewer+" lower priority="+rank+" longer travel="+travel+" infeasible="+invalid+" slowest="+worst+"ms");
  }
+ stress();
+ }
+
+ /** 탐색 한도 측정: 긴 시간창에 짧은 체류의 후보가 몰려 있으면 상태 수가 가장 많이 늘어난다. */
+ static void stress(){
+  for(int size:new int[]{14,16,18,20,24}){
+   Random r=new Random(990000+size);
+   var arr=new ArrayList<Place>();
+   for(int i=0;i<size;i++)arr.add(new Place("S"+i,"S"+i,"부산",PlaceCategory.ATTRACTION,35.1151+r.nextDouble()*.01,129.0403+r.nextDouble()*.01,true,15,null,null,Set.of(),List.of(),"manual"));
+   var ctx=new PlanningContext(new TripRequest("부산",day,1,t("09:00"),t("21:00"),Pace.PACKED,List.of(),""),provider(arr),Map.of(),new LinkedHashSet<>(arr.stream().map(Place::id).toList()),new TravelConstraints(day.atTime(8,0),day.atTime(22,0),station,"부산역",TransportType.TRAIN,TransportType.TRAIN,station,"도착역"),MoveScenario.BALANCED);
+   long started=System.nanoTime();
+   var run=pl.plan(ctx);
+   long ms=(System.nanoTime()-started)/1_000_000;
+   boolean limited=run.report().errors().stream().anyMatch(e->e.message().contains("빠른 계산"));
+   System.out.println("stress n="+size+" included="+run.draft().days().getFirst().stops().size()+" status="+run.status()+" limitedNote="+limited+" "+ms+"ms");
+  }
+  // 시간이 짧아 일부만 들어가는 경우: 탐색이 끝났으면 근사 안내가 없어야 하고, 한도에 걸렸으면 안내가 있어야 한다.
+  for(int size:new int[]{14,18,22}){
+   Random r=new Random(880000+size);
+   var arr=new ArrayList<Place>();
+   for(int i=0;i<size;i++)arr.add(new Place("T"+i,"T"+i,"부산",PlaceCategory.ATTRACTION,35.1151+r.nextDouble()*.01,129.0403+r.nextDouble()*.01,true,30,null,null,Set.of(),List.of(),"manual"));
+   var ctx=new PlanningContext(new TripRequest("부산",day,1,t("09:00"),t("15:00"),Pace.PACKED,List.of(),""),provider(arr),Map.of(),new LinkedHashSet<>(arr.stream().map(Place::id).toList()),new TravelConstraints(day.atTime(8,0),day.atTime(16,0),station,"부산역",TransportType.TRAIN,TransportType.TRAIN,station,"도착역"),MoveScenario.BALANCED);
+   long started=System.nanoTime();
+   var run=pl.plan(ctx);
+   long ms=(System.nanoTime()-started)/1_000_000;
+   boolean limited=run.report().errors().stream().anyMatch(e->e.message().contains("빠른 계산"));
+   System.out.println("partial n="+size+" included="+run.draft().days().getFirst().stops().size()+" missing="+run.report().errors().size()+" limitedNote="+limited+" "+ms+"ms");
+  }
  }
 }
