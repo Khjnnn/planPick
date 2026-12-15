@@ -113,16 +113,13 @@ public final class StructuredPlaces {
                 .flatMap(StructuredPlaces::splitNameAddress)
                 .flatMap(StructuredPlaces::splitNameDescription)
                 .map(s -> s.strip().replaceFirst("^[-•∙・]\\s+", "")).filter(s -> !s.isBlank()).toList();
+        lines = withoutComments(lines);
         List<Heading> headings = headings(lines);
         var chapterTimes = new TreeMap<Integer, Heading>();
         for (Heading heading : headings) {
             if (heading.second() >= 0) chapterTimes.putIfAbsent(heading.second(), heading);
         }
-        Map<Heading, List<String>> remarks = new LinkedHashMap<>();
-        for (SourceText.Cue cue : text.captions()) {
-            var entry = chapterTimes.floorEntry(cue.second());
-            if (entry != null) remarks.computeIfAbsent(entry.getValue(), key -> new ArrayList<>()).add(cue.text());
-        }
+        Map<Heading, List<String>> remarks = remarksByChapter(chapterTimes, text.captions());
         Item store = null;
         boolean inMenuRun = false;
         for (int i = 0; i < headings.size() && places.size() < 40; i++) {
@@ -130,7 +127,7 @@ public final class StructuredPlaces {
             int end = i + 1 == headings.size() ? lines.size() : headings.get(i + 1).index();
             List<String> details = new ArrayList<>(lines.subList(heading.index() + 1, end));
             details.addAll(remarks.getOrDefault(heading, List.of()));
-            if (heading.second() >= 0 && store != null && details.isEmpty()
+            if (heading.second() >= 0 && store != null && details.stream().allMatch(StructuredPlaces::aside)
                     && (menuOf(store.name, heading.name(), inMenuRun) || menuChapter(store, heading.name()))) {
                 // 같은 가게 챕터 뒤에 메뉴 이름만 적은 챕터는 장소가 아니라 그 가게의 메뉴다.
                 addMenu(store, heading.name().strip() + "(" + heading.time() + ")");
@@ -328,6 +325,83 @@ public final class StructuredPlaces {
     // "■ 상호", "[상호]", "【상호】" 처럼 목록 기호나 괄호로 감싼 줄. 근처에 주소·지도가 있을 때만 장소로 본다.
     private static final Pattern BOXED = Pattern.compile("^[■□▶▷►●◆◇▪★☆]\\uFE0F?\\s*(.{1,60})$");
     private static final Pattern BRACKETED = Pattern.compile("^[\\[【「『]\\s*([^\\]】」』]{1,50}?)\\s*[\\]】」』]$");
+
+    // 다른 사람이 쓴 댓글 구역. 작성자가 고정한 댓글(고정댓글)은 챕터 목록이 많아 그대로 읽는다.
+    private static final Pattern COMMENTS = Pattern.compile("^[\\[【]?\\s*(?:댓글|comments?)\\s*[\\]】]?\\s*[:：]?$", Pattern.CASE_INSENSITIVE);
+    private static final Pattern SECTION = Pattern.compile("^[\\[【][^\\]】]{1,20}[\\]】]$");
+    // 광고·협찬·문의·해시태그·지도 아닌 링크·가격만 있는 줄. 장소의 설명으로 보지 않는다.
+    private static final Pattern ASIDE = Pattern.compile(
+            "(?i)^(?:#\\S+\\s*)+$|^https?://\\S+$|광고|협찬|문의|구독|좋아요|알림\\s*설정|\\S+@\\S+\\.\\S+"
+                    + "|^(?:가격|금액|price)?\\s*[:：]?\\s*\\d[\\d,.]*\\s*(?:원|엔|円|₩|¥)$");
+
+    private static List<String> withoutComments(List<String> lines) {
+        List<String> kept = new ArrayList<>();
+        boolean comments = false;
+        for (String line : lines) {
+            if (COMMENTS.matcher(line.strip()).matches()) {
+                comments = true;
+                continue;
+            }
+            if (comments && SECTION.matcher(line.strip()).matches()) comments = false;
+            if (!comments) kept.add(line);
+        }
+        return kept;
+    }
+
+    private static boolean aside(String line) {
+        return !MAP.matcher(line).find() && ASIDE.matcher(line.strip()).find();
+    }
+
+    /** 다음 챕터 직전에 다음 가게 이야기로 넘어가는 자막은 다음 가게에 붙인다. */
+    static final int TRANSITION_SECONDS = 120;
+
+    private static Map<Heading, List<String>> remarksByChapter(TreeMap<Integer, Heading> chapters, List<SourceText.Cue> cues) {
+        Map<Heading, List<SourceText.Cue>> byChapter = new LinkedHashMap<>();
+        for (SourceText.Cue cue : cues) {
+            var entry = chapters.floorEntry(cue.second());
+            if (entry != null) byChapter.computeIfAbsent(entry.getValue(), key -> new ArrayList<>()).add(cue);
+        }
+        for (var entry : chapters.entrySet()) {
+            var next = chapters.higherEntry(entry.getKey());
+            List<SourceText.Cue> own = byChapter.get(entry.getValue());
+            if (next == null || own == null) continue;
+            List<String> marks = distinctive(next.getValue().name(), entry.getValue().name());
+            if (marks.isEmpty()) continue;
+            int cut = -1;
+            for (int i = 0; i < own.size(); i++) {
+                SourceText.Cue cue = own.get(i);
+                if (next.getKey() - cue.second() > TRANSITION_SECONDS) continue;
+                String said = NameMatcher.normalize(cue.text());
+                if (marks.stream().anyMatch(said::contains)) {
+                    cut = i;
+                    break;
+                }
+            }
+            if (cut < 0) continue;
+            List<SourceText.Cue> moved = new ArrayList<>(own.subList(cut, own.size()));
+            own.subList(cut, own.size()).clear();
+            moved.addAll(byChapter.getOrDefault(next.getValue(), List.of()));
+            byChapter.put(next.getValue(), moved);
+        }
+        Map<Heading, List<String>> remarks = new LinkedHashMap<>();
+        byChapter.forEach((heading, list) -> remarks.put(heading, list.stream().map(SourceText.Cue::text).toList()));
+        return remarks;
+    }
+
+    /** 다음 가게 이름에만 있는 세 글자 이상 조각. 지점·지역 같은 흔한 조각은 뺀다. */
+    private static List<String> distinctive(String next, String current) {
+        String name = NameMatcher.normalize(next.replaceAll("\\(.*?\\)", ""));
+        String mine = NameMatcher.normalize(current);
+        List<String> marks = new ArrayList<>();
+        for (int len = Math.min(name.length(), 8); len >= 3; len--) {
+            for (int i = 0; i + len <= name.length(); i++) {
+                String part = name.substring(i, i + len);
+                if (mine.contains(part) || part.matches(".*(?:본점|지점|직영|[가-힣]점$).*") || GENERIC.matcher(part).matches()) continue;
+                marks.add(part);
+            }
+        }
+        return marks;
+    }
 
     /** 인트로, 객실 등 후보에서 제외한 챕터도 인접 장소의 자막 경계로 유지한다. */
     private record Heading(int index, String name, String time, int second, boolean listOnly) {
